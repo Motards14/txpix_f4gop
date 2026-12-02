@@ -27,7 +27,7 @@ a = Analysis(['txpix.py'], pathex=['.'],
                                       "scipy.ndimage", "scipy.signal"]
                            + (["comtypes", "comtypes.client"] if WIN else []),
              excludes=['matplotlib', 'pandas', 'IPython', 'pytest',
-                       'setuptools', 'pkg_resources', 'comtypes.test', 'scipy.optimize._highs'])
+                       'setuptools', 'pkg_resources', 'comtypes.test'])
 
 
 def _keep(entry):
