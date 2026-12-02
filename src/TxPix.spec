@@ -42,6 +42,7 @@ def _keep(entry):
 a.binaries = [b for b in a.binaries if _keep(b)]
 a.datas = [d for d in a.datas if _keep(d)]
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='TxPix_F4GOP', console=False, upx=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='TxPix_F4GOP',
+          console=bool(_os.environ.get('TXPIX_CONSOLE')),     # diagnostic de la fabrication upx=False,
           icon='txpix.ico' if WIN else None, strip=False)
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='TxPix_F4GOP')
