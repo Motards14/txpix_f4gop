@@ -179,8 +179,8 @@ class WftWindow:
         if mir:
             self.app.log("Texte waterfall retourné pour la LSB (lisible à l'endroit sur les cascades RF).")
         x = wavtext.synth(bm, int(self.v_vol.get()), mirror=mir).astype(np.float64)
-        from scipy.signal import resample_poly
-        sig = resample_poly(x, 6, 1)                     # 8 kHz -> 48 kHz (carte son)
+        import dsp
+        sig = dsp.resample(x, 1, 6)                      # 8 kHz -> 48 kHz (carte son)
         sig = np.clip(sig / wavtext.PEAK * 0.9 * float(self.app.v_lvl.get()), -1, 1).astype(np.float32)
         what = "image waterfall" if self.img is not None else "texte waterfall"
         self.app._start_tx(self.app._transmit, sig, what, False, True)
@@ -199,8 +199,8 @@ class WftWindow:
             return
         if not p.lower().endswith(".wav"):
             p += ".wav"
-        from scipy.io import wavfile
-        wavfile.write(p, wavtext.FS, wavtext.synth(bm, int(self.v_vol.get()), mirror=self._mirror()))
+        import dsp
+        dsp.write_wav(p, wavtext.FS, wavtext.synth(bm, int(self.v_vol.get()), mirror=self._mirror()))
         self.app.log("Texte waterfall enregistré : %s" % p)
         if messagebox.askyesno(APP, "L'utiliser comme « begin.wav » (avant chaque émission) ?", parent=self.w):
             import shutil

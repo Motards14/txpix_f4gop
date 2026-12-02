@@ -23,10 +23,9 @@ a = Analysis(['txpix.py'], pathex=['.'],
              binaries=_ucrt + _pa,
              datas=_datas,
              hiddenimports=MODULES + ["PIL._tkinter_finder", "PIL.ImageTk", "serial.tools.list_ports",
-                                      "tkinter.colorchooser", "tkinter.simpledialog", "scipy.io.wavfile",
-                                      "scipy.ndimage", "scipy.signal"]
+                                      "tkinter.colorchooser", "tkinter.simpledialog"]
                            + (["comtypes", "comtypes.client"] if WIN else []),
-             excludes=['matplotlib', 'pandas', 'IPython', 'pytest',
+             excludes=['scipy', 'matplotlib', 'pandas', 'IPython', 'pytest',
                        'setuptools', 'pkg_resources', 'comtypes.test'])
 
 

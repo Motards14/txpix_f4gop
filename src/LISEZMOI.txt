@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.33
+TxPix F4GOP  -  version 0.34
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -26,6 +26,10 @@ Téléchargement et mise à jour (0.33)
   la vérifie (taille et empreinte SHA-256), ferme TxPix, remplace le programme et le relance.
   « Nouveautés » montre ce qui change, « Plus tard » ne la propose plus jusqu'à la suivante.
   Aussi : roue crantée ⚙ → « Rechercher une mise à jour ».
+
+Fermeture (0.34, comme HFImage) : la croix demande « Fermer TxPix ? » ; pour ne plus avoir la
+question : Réglages → Station → « Demander avant de fermer ». Pendant une émission, TxPix propose
+de l'arrêter et attend que le PTT soit relâché avant de se fermer.
 
 Principe
 - Émission : l'image (grande taille possible) est déposée par FTP sur votre site,

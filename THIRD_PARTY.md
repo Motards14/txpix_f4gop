@@ -5,7 +5,7 @@
 | [Twemoji](https://github.com/twitter/twemoji) (© Twitter, Inc. et contributeurs) | CC-BY 4.0 | émoticônes des bulles (`src/emoji`) |
 | [Natural Earth](https://www.naturalearthdata.com/) | domaine public | fond de la carte des Rx OK (`src/carte.bin`) |
 | [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) | MIT | interface |
-| [NumPy](https://numpy.org/), [SciPy](https://scipy.org/) | BSD | modem GMSK, filtres |
+| [NumPy](https://numpy.org/) | BSD | modem GMSK, filtres |
 | [Pillow](https://python-pillow.org/) | MIT-CMU | images |
 | [python-sounddevice](https://github.com/spatialaudio/python-sounddevice) / PortAudio | MIT | carte son |
 | [pySerial](https://github.com/pyserial/pyserial) | BSD | CAT / PTT |

@@ -7,6 +7,8 @@ part sur l'air. Réception : la trame est décodée, l'image téléchargée, vé
 
 Interface : CustomTkinter (thème sombre ou clair), fenêtres TX et RX côte à côte.
 """
+import time as _time
+_T0 = _time.time()                # 0.34 : temps d'ouverture affiché dans le Journal
 import contextlib
 import io
 import json
@@ -25,7 +27,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import customtkinter as ctk
 import numpy as np
-from scipy.signal import butter, sosfilt, sosfilt_zi
+import dsp                 # 0.34 : filtres en numpy seul (scipy retiré : ouverture plus rapide)
 
 import modem
 import channel
@@ -58,7 +60,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.33"
+VERSION = "0.34"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -563,15 +565,14 @@ class Waterfall:
 
 class Decim48to12:
     def __init__(self):
-        self.sos = butter(8, 5000, fs=FS_CARD, output="sos")
-        self.zi = sosfilt_zi(self.sos) * 0
+        # 0.34 : FIR d'anti-repliement (avant : Butterworth d'ordre 8 à 5 kHz, de scipy)
+        self.fir = dsp.Fir(dsp.firwin(63, 4500, FS_CARD))
         self.ph = 0
 
     def process(self, x):
-        y, self.zi = sosfilt(self.sos, x, zi=self.zi)
         start = (-self.ph) % RATIO
         self.ph = (self.ph + len(x)) % RATIO
-        return y[start::RATIO]
+        return self.fir.process(x, RATIO, start)
 
 
 # ------------------------------------------------------------- petits widgets
@@ -844,12 +845,13 @@ class App(ctk.CTk):
         self._imgs = {}
         os.makedirs(RX_DIR, exist_ok=True)
         self._style_ttk()
+        self._init_vars()
         self._build()
         self._load_gallery()
         self._load_log()
         self._update_preview()
         self._update_pills()
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.protocol("WM_DELETE_WINDOW", self._close_request)     # 0.34 : « Fermer TxPix ? »
         threading.Thread(target=self._rig_poll, daemon=True).start()
         self.after(100, self._poll)
         self.after(400, self._restore_layout)
@@ -858,6 +860,8 @@ class App(ctk.CTk):
             self.log(first_msg)
         if dmsg:
             self.log(dmsg)
+        self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
+            ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
         ures = updater.cleanup()
         if ures == "ok":
@@ -1031,6 +1035,35 @@ class App(ctk.CTk):
         self.option_add("*Radiobutton.foreground", fg)
 
     # ---------------------------------------------------------- construction
+    def _init_vars(self):
+        """0.34 : variables des onglets Réglages et Simulation, créées dès le départ (le reste du
+        programme s'en sert) ; les onglets eux-mêmes ne sont dessinés qu'au premier clic."""
+        outs, ins = (self._devices(True), self._devices(False)) if sd else ([], [])
+        self._dev_lists = (outs, ins)
+        self.v_chan = ctk.StringVar(value=tr("Bon (ITU Good)"))
+        self.v_snr = tk.IntVar(value=3)
+        self.v_foff = tk.IntVar(value=40)
+        self.v_call = ctk.StringVar(value=self.conf.get("callsign", ""))
+        self.v_fc = tk.IntVar(value=int(self.conf.get("fc", 1500)))
+        self.v_loc = ctk.StringVar(value=self.conf.get("locator", ""))
+        self.v_wfc = ctk.StringVar(value=tr(self.conf.get("wf_contrast", "Normal")))
+        self.v_mtr = tk.BooleanVar(value=bool(self.conf.get("msg_translate", True)))
+        self.v_app = ctk.StringVar(value=tr(self.conf.get("appearance", "Sombre")))
+        self.v_out = ctk.StringVar(value=self._pick_dev(outs, self.conf.get("out_dev"), True))
+        self.v_in = ctk.StringVar(value=self._pick_dev(ins, self.conf.get("in_dev"), False))
+        self.v_lvl = tk.DoubleVar(value=float(self.conf.get("level", 0.3)))
+        self.v_auto = tk.BooleanVar(value=bool(self.conf.get("auto_rx", True)))
+        self.v_autook = tk.BooleanVar(value=bool(self.conf.get("auto_rxok", False)))
+        self.v_updchk = tk.BooleanVar(value=bool(self.conf.get("update_check", True)))
+
+    def _ensure_page(self, name):
+        """Dessine l'onglet Réglages ou Simulation la première fois qu'on l'ouvre (0.34)."""
+        fn = self._lazy_pages.pop(name, None)
+        if fn is not None:
+            fn(self.tabs.tab(name)).pack(fill="both", expand=True)
+            self._shape_buttons(self.tabs.tab(name))
+            self._update_pills()
+
     def _build(self):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)       # 0.33 : rangée 1 = bandeau de mise à jour
@@ -1125,8 +1158,9 @@ class App(ctk.CTk):
         self.tx_editor = txedit.TxEditor(self.edit, self.tx_pic)
         self.grid_rx = self._grid_tab(self.tabs.tab("30 dernières RX"), RX_DIR)
         self.grid_tx = self._grid_tab(self.tabs.tab("30 dernières TX"), TX_DIR)
-        self._page_sim(self.tabs.tab("Simulation")).pack(fill="both", expand=True)
-        self._page_settings(self.tabs.tab("Réglages")).pack(fill="both", expand=True)
+        self._lazy_pages = {"Simulation": self._page_sim, "Réglages": self._page_settings}   # 0.34 : au 1er clic
+        _set = self.tabs.set
+        self.tabs.set = lambda name: (self._ensure_page(name), _set(name))
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
                                      fg_color=C_CARD2, text_color=C_TEXT)
         self.msgbox.pack(fill="both", expand=True, padx=6, pady=6)
@@ -1526,6 +1560,7 @@ class App(ctk.CTk):
 
     def _tab_changed(self):
         t = self.tabs.get()
+        self._ensure_page(t)
         if t == "30 dernières RX":
             self._fill_grid(self.grid_rx)
         elif t == "30 dernières TX":
@@ -1655,11 +1690,9 @@ class App(ctk.CTk):
         g = ctk.CTkFrame(p, fg_color="transparent")
         g.pack(fill="x", padx=18, pady=10)
         ctk.CTkLabel(g, text="Canal", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        self.v_chan = ctk.StringVar(value=tr("Bon (ITU Good)"))
         ctk.CTkOptionMenu(g, values=[tr(c) for c in channel.CHANNELS], variable=self.v_chan, width=220).grid(
             row=0, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="SNR (dB / 2500 Hz)", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
-        self.v_snr = tk.IntVar(value=3)
         self.lb_snr = ctk.CTkLabel(g, text="+3 dB", width=60)
         ctk.CTkSlider(g, from_=-15, to=20, number_of_steps=35, width=260,
                       command=lambda v: (self.v_snr.set(int(round(v))),
@@ -1670,7 +1703,6 @@ class App(ctk.CTk):
                      font=ctk.CTkFont(size=11)).grid(row=1, column=3, sticky="w")
         self.lb_snr.grid(row=1, column=2)
         ctk.CTkLabel(g, text="Décalage de fréquence", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
-        self.v_foff = tk.IntVar(value=40)
         self.lb_foff = ctk.CTkLabel(g, text="+40 Hz", width=60)
         sl = ctk.CTkSlider(g, from_=-180, to=180, number_of_steps=72, width=260,
                            command=lambda v: (self.v_foff.set(int(round(v))),
@@ -1699,12 +1731,10 @@ class App(ctk.CTk):
         g = ctk.CTkFrame(st, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 14))
         ctk.CTkLabel(g, text="Indicatif", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        self.v_call = ctk.StringVar(value=self.conf.get("callsign", ""))
         e = ctk.CTkEntry(g, textvariable=self.v_call, width=140)
         e.grid(row=0, column=1, sticky="w", padx=12)
         e.bind("<FocusOut>", lambda ev: (self.save_conf(), self._update_pills()))
         ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
-        self.v_fc = tk.IntVar(value=int(self.conf.get("fc", 1500)))
         self.lb_fc = ctk.CTkLabel(g, text="%d Hz" % self.v_fc.get(), width=80)
         fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=180, command=self._fc_moved)
         fs.grid(row=1, column=1, sticky="w", padx=12)
@@ -1712,23 +1742,24 @@ class App(ctk.CTk):
         self.fc_slider = fs
         self.lb_fc.grid(row=1, column=2)
         ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=4, column=0, sticky="w", pady=6)
-        self.v_loc = ctk.StringVar(value=self.conf.get("locator", ""))
         el = ctk.CTkEntry(g, textvariable=self.v_loc, width=100)
         el.grid(row=4, column=1, sticky="w", padx=12)
         el.bind("<FocusOut>", lambda ev: self.save_conf())
         ctk.CTkLabel(g, text="Contraste de la cascade", text_color=C_MUTED).grid(row=6, column=0, sticky="w", pady=6)
         wfc = ["Faible", "Normal", "Fort"]
-        self.v_wfc = ctk.StringVar(value=tr(self.conf.get("wf_contrast", "Normal")))
         ctk.CTkSegmentedButton(g, values=[tr(x) for x in wfc], variable=self.v_wfc,
                                command=lambda v: (self.conf.update(wf_contrast=lang.back(v, wfc)), self.save_conf(),
                                                   self._draw_wf())).grid(row=6, column=1, sticky="w", padx=12)
         ctk.CTkButton(g, text="Disposition d'origine", width=160, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.reset_layout).grid(row=7, column=1, sticky="w",
                                                                            padx=12, pady=6)
-        self.v_mtr = tk.BooleanVar(value=bool(self.conf.get("msg_translate", True)))
         ctk.CTkSwitch(g, text="Traduire les messages reçus", variable=self.v_mtr,
                       command=lambda: (self.conf.update(msg_translate=bool(self.v_mtr.get())), self.save_conf())
                       ).grid(row=8, column=1, sticky="w", padx=12, pady=(0, 6))
+        self.v_confclose = tk.BooleanVar(value=bool(self.conf.get("confirm_close", True)))
+        ctk.CTkSwitch(g, text="Demander avant de fermer", variable=self.v_confclose,
+                      command=lambda: (self.conf.update(confirm_close=bool(self.v_confclose.get())),
+                                       self.save_conf())).grid(row=9, column=1, sticky="w", padx=12, pady=(0, 6))
         ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=5, column=0, sticky="w", pady=6)
         ctk.CTkSegmentedButton(g, values=["1×", "2×", "3×"], variable=self.v_rep,
                                command=lambda v: self._update_preview()).grid(row=5, column=1, sticky="w", padx=12)
@@ -1736,7 +1767,6 @@ class App(ctk.CTk):
         ctk.CTkOptionMenu(g, values=QUALITIES, variable=self.v_qual, width=80,
                           command=lambda v: self._update_preview()).grid(row=3, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Sombre / clair", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
-        self.v_app = ctk.StringVar(value=tr(self.conf.get("appearance", "Sombre")))
         sb = ctk.CTkSegmentedButton(g, values=[tr("Sombre"), tr("Clair")], variable=self.v_app,
                                     command=lambda v: self._appearance(lang.back(v, ("Sombre", "Clair"))))
         sb.grid(row=2, column=1, sticky="w", padx=12)
@@ -1747,25 +1777,20 @@ class App(ctk.CTk):
         au.grid(row=0, column=1, sticky="nsew", padx=(7, 0), pady=(0, 14))
         g = ctk.CTkFrame(au, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 14))
-        outs, ins = (self._devices(True), self._devices(False)) if sd else ([], [])
+        outs, ins = self._dev_lists
         ctk.CTkLabel(g, text="Sortie vers le poste", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        self.v_out = ctk.StringVar(value=self._pick_dev(outs, self.conf.get("out_dev"), True))
         ctk.CTkOptionMenu(g, values=outs or ["(aucune)"], variable=self.v_out, width=300,
                           dynamic_resizing=False, command=lambda v: self.save_conf()).grid(
             row=0, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Entrée depuis le poste", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
-        self.v_in = ctk.StringVar(value=self._pick_dev(ins, self.conf.get("in_dev"), False))
         ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
                           dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx())).grid(
             row=1, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Niveau d'émission", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
-        self.v_lvl = tk.DoubleVar(value=float(self.conf.get("level", 0.3)))
         ctk.CTkSlider(g, from_=0.02, to=0.9, variable=self.v_lvl, width=300,
                       command=lambda v: self.save_conf()).grid(row=2, column=1, sticky="w", padx=12)
-        self.v_auto = tk.BooleanVar(value=bool(self.conf.get("auto_rx", True)))
         ctk.CTkSwitch(g, text="Écoute automatique au lancement", variable=self.v_auto,
                       command=self.save_conf).grid(row=3, column=1, sticky="w", padx=12, pady=6)
-        self.v_autook = tk.BooleanVar(value=bool(self.conf.get("auto_rxok", False)))
         ctk.CTkSwitch(g, text="Envoyer le Rx OK automatiquement", variable=self.v_autook,
                       command=self.save_conf).grid(row=4, column=1, sticky="w", padx=12, pady=(6, 0))
         ctk.CTkLabel(g, text="émission sans opérateur : vérifiez que c'est autorisé chez vous",
@@ -1809,7 +1834,6 @@ class App(ctk.CTk):
         ctk.CTkButton(bf, text="Changer…", width=110, command=self.change_data_dir).pack(side="left", padx=8)
         ctk.CTkLabel(g, text="images reçues et envoyées, journal des stations, fichiers WAV",
                      text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=2, column=1, sticky="w", padx=12)
-        self.v_updchk = tk.BooleanVar(value=bool(self.conf.get("update_check", True)))
         ctk.CTkSwitch(g, text="Rechercher les mises à jour au lancement", variable=self.v_updchk,
                       command=lambda: (self.conf.update(update_check=bool(self.v_updchk.get())), self.save_conf())
                       ).grid(row=3, column=1, sticky="w", padx=12, pady=(10, 4))
@@ -2356,8 +2380,9 @@ class App(ctk.CTk):
         f = int(round(ev.x / max(1, self.wf.winfo_width() - 1) * WF_FMAX / 10) * 10)
         f = max(800, min(2200, f))
         self.v_fc.set(f)
-        self.lb_fc.configure(text="%d Hz" % f)
-        self.fc_slider.set(f)
+        if hasattr(self, "lb_fc"):                # onglet Réglages déjà dessiné
+            self.lb_fc.configure(text="%d Hz" % f)
+            self.fc_slider.set(f)
         self.set_status("Fréquence centrale : %d Hz" % f)
         self.save_conf()
         self._restart_rx()
@@ -2777,7 +2802,8 @@ class App(ctk.CTk):
                       websync.digisites_url(self._web_cfg()), u))
         else:
             txt = "Mise en ligne automatique : non  —  chaque image reçue peut aller sur votre site (image1), comme HFImage."
-        self.lb_web.configure(text=txt)
+        if hasattr(self, "lb_web"):
+            self.lb_web.configure(text=txt)
 
     def _rx_menu(self, ev):
         if not self.current or not os.path.exists(self.current):
@@ -3028,18 +3054,14 @@ class App(ctk.CTk):
     # ------------------------------------------------------- émission commune
     def _wav48(self, path, lvl):
         """Fichier WAV -> son mono 48 kHz (float32) au niveau d'émission."""
-        from scipy.io import wavfile
-        from scipy.signal import resample_poly
-        fs, x = wavfile.read(path)
+        fs, x = dsp.read_wav(path)
         x = np.asarray(x, dtype=np.float64)
         if x.ndim > 1:
             x = x.mean(axis=1)
         peak = np.abs(x).max() or 1.0
         x = x / peak
         if fs != FS_CARD:
-            from math import gcd
-            gg = gcd(int(fs), FS_CARD)
-            x = resample_poly(x, FS_CARD // gg, int(fs) // gg)
+            x = dsp.resample(x, int(fs), FS_CARD)
         return (0.9 * lvl * x).astype(np.float32)
 
     def _wait_free(self, what):
@@ -3687,7 +3709,7 @@ class App(ctk.CTk):
                 self.toggle_record()
             self.rx_stop.set()
             try:
-                self.in_stream.stop()
+                self.in_stream.abort()            # 0.34 : coupure nette (stop attendait la fin du tampon)
                 self.in_stream.close()
             except Exception:
                 pass
@@ -4275,6 +4297,32 @@ class App(ctk.CTk):
         except Exception:
             pass
 
+    def _close_request(self):
+        """0.34 (comme HFImage) : la croix demande confirmation (Réglages → « Demander avant de fermer »)."""
+        if self.tx_busy:
+            if not messagebox.askyesno("TxPix", tr("Émission en cours : l'arrêter et fermer TxPix ?")):
+                return
+        elif self.conf.get("confirm_close", True) and not messagebox.askyesno("TxPix", tr("Fermer TxPix ?")):
+            return
+        self.withdraw()                           # la fenêtre disparaît tout de suite
+        self.update_idletasks()
+        self.stop_tx_flag.set()
+        self._close_when_idle(time.time() + 8)
+
+    def _close_when_idle(self, limit):
+        """Attend la fin de l'émission (PTT relâché) avant de fermer, 8 s au plus."""
+        if self.tx_busy and time.time() < limit:
+            self.after(100, lambda: self._close_when_idle(limit))
+            return
+        if self.tx_busy:                          # sécurité : PTT relâché quoi qu'il arrive
+            try:
+                with self.rig_lock:
+                    if self.rig is not None:
+                        self.rig.ptt(False)
+            except Exception:
+                pass
+        self.on_close()
+
     def on_close(self, destroy=True):
         self._save_layout()
         self.conf["win_geom"] = self.geometry()
@@ -4396,3 +4444,8 @@ if __name__ == "__main__":
         import selftest
         sys.exit(selftest.gui(App, sys.argv[2]))
     App().mainloop()
+    # 0.34 : réglages déjà enregistrés, carte son et CAT fermés : sortie immédiate, sans attendre que
+    # Python décharge une à une ses bibliothèques (fermeture lente sous Windows)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)

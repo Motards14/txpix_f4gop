@@ -1,6 +1,5 @@
 # Version Windows 7 / 8 : Python 3.8 (le dernier qui démarre sous Windows 7) et bibliothèques compatibles
 numpy==1.24.4
-scipy==1.10.1
 pillow==10.4.0
 sounddevice==0.5.1
 pyserial==3.5

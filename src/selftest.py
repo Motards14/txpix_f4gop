@@ -58,7 +58,9 @@ def run(path):
 
     def interface():
         import customtkinter  # noqa: F401
-        import scipy.signal  # noqa: F401
+        import dsp  # noqa: F401
+        if "scipy" in sys.modules:
+            raise RuntimeError("scipy chargé (ouverture lente)")
         import lang
         import translate  # noqa: F401
         import updater

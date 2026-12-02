@@ -5,7 +5,7 @@ Deux trajets de meme puissance, chacun avec un fading de Rayleigh
 Le SNR est donne dans 2500 Hz, comme pour FT8 / WSJT-X.
 """
 import numpy as np
-from scipy.signal import hilbert, resample_poly
+from dsp import hilbert, stretch           # 0.34 : numpy seul (plus de scipy)
 
 FS = 12000
 
@@ -43,7 +43,7 @@ def apply_channel(audio, snr_db, channel="AWGN", freq_offset=0.0, clock_ppm=0.0,
     if clock_ppm:
         up = 100000
         down = int(round(up * (1 + clock_ppm * 1e-6)))
-        x = resample_poly(x, up, down)
+        x = stretch(x, down / up)
 
     a = hilbert(x)
     n = len(a)

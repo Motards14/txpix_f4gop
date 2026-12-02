@@ -11,8 +11,7 @@ Une trame = mot de synchro (32 bits) + bloc code (taux 1/2, entrelace).
 Une seule vitesse : 250 bauds (environ 260 Hz de large), trame d'environ 5,5 s.
 """
 import numpy as np
-from scipy.signal import firwin, butter, sosfilt, sosfilt_zi, lfilter
-from scipy.ndimage import maximum_filter1d
+from dsp import Fir, firwin, maximum_filter1d   # 0.34 : numpy seul (plus de scipy)
 
 import zlib
 
@@ -172,10 +171,10 @@ class Downconverter:
         self.dec = FS // (SPS_RX * baud)
         self.fc = fc
         self.ph = 0.0
-        self.sos = butter(6, min(0.45 * FS / self.dec, 2.0 * baud + 100), fs=FS, output="sos")
-        self.zi1 = sosfilt_zi(self.sos).astype(complex) * 0
-        self.taps = firwin(8 * SPS_RX + 1, 0.6 * baud, fs=SPS_RX * baud)
-        self.zi2 = np.zeros(len(self.taps) - 1, complex)
+        # anti-repliement avant décimation (0.34 : FIR ; avant : Butterworth d'ordre 6 à 600 Hz)
+        self.aa = Fir(firwin(61, min(0.45 * FS / self.dec, 2.8 * baud), FS), complex)
+        self.taps = firwin(8 * SPS_RX + 1, 0.6 * baud, SPS_RX * baud)
+        self.mf = Fir(self.taps, complex)
         self.phase_idx = 0                         # position dans la decimation
 
     def process(self, audio):
@@ -184,13 +183,10 @@ class Downconverter:
         self.ph = (self.ph + w * len(audio)) % (2 * np.pi)
         z = 2.0 * audio * np.exp(-1j * ph)
         if self.dec > 1:
-            z, self.zi1 = sosfilt(self.sos, z, zi=self.zi1)
             start = (-self.phase_idx) % self.dec
-            z_dec = z[start::self.dec]
+            z = self.aa.process(z, self.dec, start)
             self.phase_idx = (self.phase_idx + len(audio)) % self.dec
-            z = z_dec
-        z, self.zi2 = lfilter(self.taps, 1.0, z, zi=self.zi2)
-        return z
+        return self.mf.process(z)
 
 
 def _afc_phase(d):

@@ -1,5 +1,16 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.34 — plus rapide à l'ouverture, demande avant de fermer
+- **Ouverture bien plus rapide** : la grosse bibliothèque scipy (46 Mo) est retirée, ses quelques
+  filtres sont refaits en numpy ; le programme passe de 62 à 38 Mo à télécharger. Décodage vérifié
+  au banc d'essai : aussi bon qu'avant à tous les S/N.
+- Les onglets Réglages et Simulation ne sont dessinés qu'au premier clic.
+- Le Journal indique le temps d'ouverture (« TxPix prêt en … s »).
+- **Fermeture comme HFImage** : la croix demande « Fermer TxPix ? » (Réglages → « Demander avant de
+  fermer ») ; pendant une émission, TxPix propose de l'arrêter et attend que le PTT soit relâché.
+  La fenêtre disparaît tout de suite, la carte son est coupée net et le programme se termine sans attendre.
+- Textes de la 0.33 (dossier, mises à jour) traduits dans les 7 langues.
+
 ## Version 0.33 — GitHub, mise à jour automatique, dossier au choix
 - TxPix est publié sur GitHub : Windows 10 / 11, Windows 7 / 8 et Linux, fabriqués et vérifiés
   automatiquement à chaque version.

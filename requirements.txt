@@ -1,6 +1,5 @@
 # Pour lancer TxPix depuis les sources : python src/txpix.py
 numpy
-scipy
 pillow
 sounddevice
 pyserial
