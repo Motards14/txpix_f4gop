@@ -60,7 +60,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.34"
+VERSION = "0.34.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4443,9 +4443,18 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--guitest":       # 0.33 : fenêtre ouverte puis fermée
         import selftest
         sys.exit(selftest.gui(App, sys.argv[2]))
-    App().mainloop()
+    app = App()
+    if os.environ.get("TXPIX_AUTOCLOSE"):      # essai de la fabrication : vraie fermeture par la croix
+        app.conf["confirm_close"] = False
+        app.after(int(float(os.environ["TXPIX_AUTOCLOSE"]) * 1000), app._close_request)
+    app.mainloop()
     # 0.34 : réglages déjà enregistrés, carte son et CAT fermés : sortie immédiate, sans attendre que
-    # Python décharge une à une ses bibliothèques (fermeture lente sous Windows)
-    sys.stdout.flush()
-    sys.stderr.flush()
+    # Python décharge une à une ses bibliothèques (fermeture lente sous Windows).
+    # 0.34.1 : le .exe Windows n'a pas de console (sys.stdout = None) : vider seulement si elle existe
+    for _f in (sys.stdout, sys.stderr):
+        try:
+            if _f is not None:
+                _f.flush()
+        except Exception:
+            pass
     os._exit(0)

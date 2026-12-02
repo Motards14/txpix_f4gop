@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.34.1 — correction de la fermeture
+- Windows : le message « 'NoneType' object has no attribute 'flush' » ne s'affiche plus à la fermeture.
+- La fabrication GitHub essaie maintenant aussi la vraie fermeture du programme avant de le publier.
+
 ## Version 0.34 — plus rapide à l'ouverture, demande avant de fermer
 - **Ouverture bien plus rapide** : la grosse bibliothèque scipy (46 Mo) est retirée, ses quelques
   filtres sont refaits en numpy ; le programme passe de 62 à 38 Mo à télécharger. Décodage vérifié

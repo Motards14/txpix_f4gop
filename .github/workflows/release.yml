@@ -81,7 +81,12 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "essai de la fenêtre trop long" }
           Get-Content "$env:RUNNER_TEMP\guitest.txt"
           if (-not (Select-String -Path "$env:RUNNER_TEMP\guitest.txt" -Pattern "RÉSULTAT : OK" -Quiet)) { throw "fenêtre en échec" }
-          echo "::notice::Autotest Windows : OK"
+          # vraie fermeture par la croix, comme un utilisateur (0.34.1) : doit se terminer seule, code 0
+          $env:TXPIX_AUTOCLOSE = "4"; $env:TXPIX_NODIALOG = "1"
+          $p = Start-Process -FilePath $exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "fermeture bloquée (message d'erreur ?)" }
+          if ($p.ExitCode -ne 0) { throw "fermeture : code $($p.ExitCode)" }
+          echo "::notice::Autotest Windows : OK (ouverture, fenêtre, fermeture)"
 
       - name: Archive
         if: steps.ver.outputs.exists == 'no'
@@ -200,6 +205,10 @@ jobs:
             Get-Content $f | Where-Object { $_ -match "ÉCHEC|Error|RÉSULTAT" } | ForEach-Object { echo "::warning::$t : $_" }
             if (-not (Select-String -Path $f -Pattern "RÉSULTAT : OK" -Quiet)) { Get-Content $f; exit 1 }
           }
+          $env:TXPIX_AUTOCLOSE = "4"; $env:TXPIX_NODIALOG = "1"
+          $p = Start-Process -FilePath $exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); echo "::error::fermeture bloquée"; exit 1 }
+          if ($p.ExitCode -ne 0) { echo "::error::fermeture : code $($p.ExitCode)"; exit 1 }
 
       - name: Diagnostic (programme en mode console)
         if: steps.w7.outputs.todo == 'yes' && steps.w7test.outcome == 'failure'
@@ -281,6 +290,8 @@ jobs:
           HOME="$HOME" timeout 300 xvfb-run -a ./TxPix_F4GOP --guitest "$RUNNER_TEMP/guitest.txt" || true
           cat "$RUNNER_TEMP/guitest.txt"
           grep -q "RÉSULTAT : OK" "$RUNNER_TEMP/guitest.txt" || { echo "::error::fenêtre en échec"; exit 1; }
+          HOME="$HOME" TXPIX_AUTOCLOSE=4 TXPIX_NODIALOG=1 timeout 90 xvfb-run -a ./TxPix_F4GOP \
+            || { echo "::error::fermeture en échec (code $?)"; exit 1; }
 
       - name: Ajout à la release
         if: steps.lx.outputs.todo == 'yes'
