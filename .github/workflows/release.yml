@@ -1,0 +1,279 @@
+# Publication automatique de TxPix F4GOP : à chaque envoi sur main, si le numéro de version de
+# src/txpix.py (VERSION = "0.xx") n'a pas encore de release, GitHub fabrique le programme et crée
+# la release vX.YY avec les nouveautés tirées de CHANGELOG.md. Les TxPix ouverts (0.33 et plus)
+# proposent alors la mise à jour par le bandeau.
+#   release : TxPix_F4GOP_Windows.zip  (Windows 10 / 11, Python 3.12)
+#   win7    : TxPix_F4GOP_Win7.zip     (Windows 7 / 8, Python 3.8) ; s'il échoue, le reste n'est pas touché
+#   linux   : TxPix_F4GOP_Linux.tar.gz (Ubuntu 22.04 : marche sur Ubuntu 22.04+, Debian 12+, Mint 21+…)
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "CHANGELOG.md", ".github/**", "requirements-build*.txt"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Numéro de version
+        id: ver
+        shell: bash
+        run: |
+          v=$(grep -m1 -oP '^VERSION = "\K[0-9.]+' src/txpix.py)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "exists=yes" >> "$GITHUB_OUTPUT"
+            echo "La release v$v existe déjà : rien à faire."
+          else
+            echo "exists=no" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-python@v5
+        if: steps.ver.outputs.exists == 'no'
+        with:
+          python-version: "3.12"
+
+      - name: Dépendances
+        if: steps.ver.outputs.exists == 'no'
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Tests (modem, mise à jour, dossier)
+        if: steps.ver.outputs.exists == 'no'
+        shell: bash
+        run: |
+          if ! python -m unittest discover -s tests -v > tests.log 2>&1; then
+            cat tests.log
+            grep -E "^(FAIL|ERROR):|Error:|assert" tests.log | head -20 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          tail -5 tests.log
+
+      - name: Fabrication du programme
+        if: steps.ver.outputs.exists == 'no'
+        working-directory: src
+        run: pyinstaller --noconfirm TxPix.spec
+
+      - name: Autotest
+        if: steps.ver.outputs.exists == 'no'
+        working-directory: src
+        shell: pwsh
+        run: |
+          $exe = "dist\TxPix_F4GOP\TxPix_F4GOP.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "$env:RUNNER_TEMP\selftest.txt" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "autotest trop long" }
+          Get-Content "$env:RUNNER_TEMP\selftest.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\selftest.txt" -Pattern "RÉSULTAT : OK" -Quiet)) { throw "autotest en échec" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--guitest", "$env:RUNNER_TEMP\guitest.txt" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "essai de la fenêtre trop long" }
+          Get-Content "$env:RUNNER_TEMP\guitest.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\guitest.txt" -Pattern "RÉSULTAT : OK" -Quiet)) { throw "fenêtre en échec" }
+          echo "::notice::Autotest Windows : OK"
+
+      - name: Archive
+        if: steps.ver.outputs.exists == 'no'
+        working-directory: src/dist
+        shell: pwsh
+        run: Compress-Archive -Path TxPix_F4GOP -DestinationPath TxPix_F4GOP_Windows.zip
+
+      - name: Nouveautés (CHANGELOG.md)
+        if: steps.ver.outputs.exists == 'no'
+        shell: bash
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          awk -v v="$v" '
+            $0 ~ "^## Version " v "( |$)" {on=1; title=$0; sub(/^## /, "", title); print title > "title.txt"; next}
+            on && /^## / {exit}
+            on {print}
+          ' CHANGELOG.md > notes.md
+          [ -s title.txt ] || echo "Version $v" > title.txt
+          [ -s notes.md ] || echo "TxPix F4GOP $v" > notes.md
+          cat >> notes.md <<'FIN'
+
+          ---
+          **Téléchargement** : Windows 10 / 11 → `TxPix_F4GOP_Windows.zip` · Windows 7 / 8 → `TxPix_F4GOP_Win7.zip` (ajouté quelques minutes après) · Linux → `TxPix_F4GOP_Linux.tar.gz`.
+          Décompressez le dossier où vous voulez (Documents, Bureau…) et lancez `TxPix_F4GOP`. Ensuite, TxPix se met à jour tout seul.
+          FIN
+          cat title.txt notes.md
+
+      - name: Création de la release
+        if: steps.ver.outputs.exists == 'no'
+        shell: bash
+        run: |
+          if ! out=$(gh release create "${{ steps.ver.outputs.tag }}" src/dist/TxPix_F4GOP_Windows.zip \
+                --target "$GITHUB_SHA" --title "$(cat title.txt)" --notes-file notes.md --latest 2>&1); then
+            echo "::error::gh release create : $(echo "$out" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "$out"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  win7:
+    needs: release
+    if: always() && needs.release.result == 'success'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Faut-il fabriquer la version Windows 7 ?
+        id: w7
+        shell: bash
+        run: |
+          v=$(grep -m1 -oP '^VERSION = "\K[0-9.]+' src/txpix.py)
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          if ! gh release view "v$v" >/dev/null 2>&1; then
+            echo "todo=no" >> "$GITHUB_OUTPUT"; echo "Pas de release v$v."
+          elif gh release view "v$v" --json assets --jq '.assets[].name' | grep -qx 'TxPix_F4GOP_Win7.zip'; then
+            echo "todo=no" >> "$GITHUB_OUTPUT"; echo "TxPix_F4GOP_Win7.zip déjà présent."
+          else
+            echo "todo=yes" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-python@v5
+        if: steps.w7.outputs.todo == 'yes'
+        with:
+          python-version: "3.8"
+          architecture: x64
+
+      - name: Dépendances (Python 3.8)
+        if: steps.w7.outputs.todo == 'yes'
+        run: python -m pip install -r requirements-build-win7.txt
+
+      - name: Tests (Python 3.8)
+        if: steps.w7.outputs.todo == 'yes'
+        run: python -m unittest discover -s tests
+
+      - name: Variante Windows 7 + CRT universelle embarquée
+        if: steps.w7.outputs.todo == 'yes'
+        working-directory: src
+        shell: pwsh
+        run: |
+          "LEGACY = True" | Set-Content -Encoding ascii buildinfo.py
+          $k = "${env:ProgramFiles(x86)}\Windows Kits\10\Redist"
+          $d = Get-ChildItem -Path $k -Recurse -Directory -Filter x64 -ErrorAction SilentlyContinue |
+               Where-Object { $_.FullName -match '\\ucrt\\DLLs\\x64$' } | Select-Object -First 1
+          if ($d) {
+            New-Item -ItemType Directory -Force ucrt | Out-Null
+            Copy-Item "$($d.FullName)\*.dll" ucrt\
+            echo "CRT universelle : $((Get-ChildItem ucrt).Count) fichiers depuis $($d.FullName)"
+          } else { echo "::warning::CRT universelle introuvable dans le SDK : non embarquée" }
+
+      - name: Fabrication du programme Windows 7
+        if: steps.w7.outputs.todo == 'yes'
+        working-directory: src
+        run: pyinstaller --noconfirm TxPix.spec
+
+      - name: Contrôle des fonctions Windows 8+
+        if: steps.w7.outputs.todo == 'yes'
+        working-directory: src
+        run: python ..\.github\scripts\win7check.py build\TxPix\Analysis-00.toc
+
+      - name: Autotest
+        if: steps.w7.outputs.todo == 'yes'
+        working-directory: src
+        shell: pwsh
+        run: |
+          $exe = "dist\TxPix_F4GOP\TxPix_F4GOP.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "$env:RUNNER_TEMP\selftest.txt" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "autotest trop long" }
+          Get-Content "$env:RUNNER_TEMP\selftest.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\selftest.txt" -Pattern "RÉSULTAT : OK" -Quiet)) { throw "autotest en échec" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--guitest", "$env:RUNNER_TEMP\guitest.txt" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "essai de la fenêtre trop long" }
+          Get-Content "$env:RUNNER_TEMP\guitest.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\guitest.txt" -Pattern "RÉSULTAT : OK" -Quiet)) { throw "fenêtre en échec" }
+
+      - name: Ajout à la release
+        if: steps.w7.outputs.todo == 'yes'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path src\dist\TxPix_F4GOP -DestinationPath TxPix_F4GOP_Win7.zip
+          gh release upload "${{ steps.w7.outputs.tag }}" TxPix_F4GOP_Win7.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  linux:
+    needs: release
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Faut-il fabriquer la version Linux ?
+        id: lx
+        shell: bash
+        run: |
+          v=$(grep -m1 -oP '^VERSION = "\K[0-9.]+' src/txpix.py)
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          if ! gh release view "v$v" >/dev/null 2>&1; then
+            echo "todo=no" >> "$GITHUB_OUTPUT"; echo "Pas de release v$v."
+          elif gh release view "v$v" --json assets --jq '.assets[].name' | grep -qx 'TxPix_F4GOP_Linux.tar.gz'; then
+            echo "todo=no" >> "$GITHUB_OUTPUT"; echo "TxPix_F4GOP_Linux.tar.gz déjà présent."
+          else
+            echo "todo=yes" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Paquets système
+        if: steps.lx.outputs.todo == 'yes'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 xvfb xdg-user-dirs
+
+      - uses: actions/setup-python@v5
+        if: steps.lx.outputs.todo == 'yes'
+        with:
+          python-version: "3.12"
+
+      - name: Dépendances
+        if: steps.lx.outputs.todo == 'yes'
+        run: python -m pip install -r requirements-build-linux.txt
+
+      - name: Tests sous Linux
+        if: steps.lx.outputs.todo == 'yes'
+        run: xvfb-run -a python -m unittest discover -s tests -v
+
+      - name: Fabrication du programme Linux
+        if: steps.lx.outputs.todo == 'yes'
+        working-directory: src
+        run: pyinstaller --noconfirm TxPix.spec
+
+      - name: Autotest
+        if: steps.lx.outputs.todo == 'yes'
+        working-directory: src/dist/TxPix_F4GOP
+        shell: bash
+        run: |
+          timeout 300 ./TxPix_F4GOP --selftest "$RUNNER_TEMP/selftest.txt" || true
+          cat "$RUNNER_TEMP/selftest.txt"
+          grep -q "RÉSULTAT : OK" "$RUNNER_TEMP/selftest.txt" || { echo "::error::autotest en échec"; exit 1; }
+          HOME="$RUNNER_TEMP/home" ; mkdir -p "$HOME"
+          HOME="$HOME" timeout 300 xvfb-run -a ./TxPix_F4GOP --guitest "$RUNNER_TEMP/guitest.txt" || true
+          cat "$RUNNER_TEMP/guitest.txt"
+          grep -q "RÉSULTAT : OK" "$RUNNER_TEMP/guitest.txt" || { echo "::error::fenêtre en échec"; exit 1; }
+
+      - name: Ajout à la release
+        if: steps.lx.outputs.todo == 'yes'
+        shell: bash
+        run: |
+          cp src/installer_menu.sh src/dist/TxPix_F4GOP/
+          chmod 755 src/dist/TxPix_F4GOP/installer_menu.sh src/dist/TxPix_F4GOP/TxPix_F4GOP
+          cd src/dist
+          tar czf TxPix_F4GOP_Linux.tar.gz TxPix_F4GOP
+          gh release upload "${{ steps.lx.outputs.tag }}" TxPix_F4GOP_Linux.tar.gz --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,139 @@
+TxPix F4GOP  -  version 0.33
+============================
+
+(anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
+au premier lancement de TxPix ; le mode radio reste le GMSK, compatible avec GMSKPix.)
+
+Images en mode hybride, annoncées par une trame GMSK sur la HF.
+
+TxPix est dédié à Richard B. Come, W3WVG (Dick), d'Erie, Pennsylvanie, USA, auteur d'EZ Pix
+et de Digi-Sites, en remerciement pour son travail au service des radioamateurs qui échangent
+des images.  —  Denis F4GOP
+
+Téléchargement et mise à jour (0.33)
+- Le programme se télécharge sur https://github.com/Motards14/txpix_f4gop/releases/latest :
+  Windows 10 / 11 → TxPix_F4GOP_Windows.zip ; Windows 7 / 8 → TxPix_F4GOP_Win7.zip ;
+  Linux → TxPix_F4GOP_Linux.tar.gz (Ubuntu 22.04 et plus récent, Debian 12, Mint 21…).
+  Décompressez le dossier TxPix_F4GOP où vous voulez (Documents, Bureau, D:\Radio…) et lancez
+  TxPix_F4GOP.exe (Linux : TxPix_F4GOP ; « sh installer_menu.sh » l'ajoute au menu).
+  Évitez « C:\Program Files » : TxPix ne pourrait pas s'y mettre à jour tout seul.
+- Au premier lancement, TxPix demande où ranger ses fichiers : Documents\TxPix (recommandé) ou
+  un autre dossier. Modifiable ensuite : Réglages → « Dossier de TxPix et mises à jour » →
+  Changer… (les fichiers sont recopiés). L'ancien dossier C:\Users\<votre nom>\TxPix des
+  versions précédentes est repris tout seul.
+- Mise à jour automatique (comme HFImage) : au lancement, TxPix regarde sur GitHub s'il existe
+  une nouvelle version ; si oui, un bandeau orange l'annonce : « Mettre à jour » la télécharge,
+  la vérifie (taille et empreinte SHA-256), ferme TxPix, remplace le programme et le relance.
+  « Nouveautés » montre ce qui change, « Plus tard » ne la propose plus jusqu'à la suivante.
+  Aussi : roue crantée ⚙ → « Rechercher une mise à jour ».
+
+Principe
+- Émission : l'image (grande taille possible) est déposée par FTP sur votre site,
+  vérifiée par son lien public, puis une courte trame GMSK part sur l'air :
+  indicatif, taille, CRC32, date et dossier de l'image : GMSK 250 bauds à 1500 Hz,
+  environ 260 Hz de large ; elle commence par 1,1 s de « trille » comme EZ Pix
+  (6,8 s d'émission en tout).
+- Réception : la trame est décodée, l'image téléchargée, vérifiée (taille + CRC32),
+  affichée et rangée dans le dossier de TxPix (Documents\TxPix\Images reçues par défaut).
+
+Le décodeur retrouve seul le signal jusqu'à ±190 Hz de la fréquence centrale.
+
+Interface (disposition d'HFImage, thème sombre ou clair, écran 1920 x 1080 conseillé) :
+- à gauche, de haut en bas : Réception (S-mètre lu par CAT, niveau d'entrée, S/N, résumé TX/RX,
+  vignette, voyants Signal / Sync / Trame / Téléch. / Image, bouton Rx OK), grille des boutons,
+  grande cascade avec la courbe du spectre, Stations entendues et Rx OK
+  (* = en émission, IMG = image, TXT = message, OK = Rx OK) ;
+- cascade : pendant l'émission, elle montre votre propre trame (trait rouge « TX » à gauche) ;
+  les couleurs de chaque ligne sont fixées à son arrivée, le retour en réception est donc
+  tout de suite normal (avant : cascade toute jaune pendant une minute) ;
+- séparateurs à faire glisser à la souris (comme HFImage) : largeur de la colonne de gauche,
+  hauteur de la cascade par rapport aux listes, largeur Stations / Rx OK ; la disposition est gardée, et le bouton
+  « Disposition d'origine » (Réglages) remet tout comme au départ ;
+- à droite : l'image en grand, onglets RX, TX, 30 dernières RX, 30 dernières TX, Messages,
+  Log, Simulation, Réglages, Journal.
+Les images envoyées sont gardées dans  Documents\TxPix\Images envoyées.
+
+Poste radio (CAT / PTT) et serveur FTP : mêmes modules et mêmes réglages qu'HFImage
+(Kenwood en direct, plus de 300 postes par Hamlib, FLRig, OmniRig, TCI, commandes
+personnalisées, PTT par VOX / CAT / DTR / RTS). Au premier lancement, TxPix reprend
+les réglages d'HFImage s'il est installé sur le PC.
+Dossier sur le serveur : « txpix » par défaut (réglable). Si vous choisissez le
+dossier d'HFImage, les images vont dans son sous-dossier « txpix » : celles
+d'HFImage ne sont jamais effacées par le ménage automatique.
+
+WAVE (comme HFImage) : liste des fichiers WAV, « Mettre comme / Retirer begin.wav » (avant chaque
+émission) et « end.wav » (après), ÉMISSION (ou double-clic), Effacer, Renommer, Importer…,
+Texte waterfall…, Dossier, « ● Enregistrer RX » (son reçu dans RX_date_heure.wav).
+Les fichiers WAV d'HFImage sont recopiés au premier lancement ; debut.wav / fin.wav des
+versions précédentes deviennent begin.wav / end.wav.
+
+Traduction des messages reçus (Réglages → « Traduire les messages reçus », comme HFImage) : le
+message part tel qu'il a été écrit ; la station qui le reçoit le traduit dans sa langue, par
+Internet (Google Traduction, puis MyMemory) ; l'original reste affiché, la traduction en bleu
+dessous (onglet Messages et Journal). Sans Internet, rien n'est traduit.
+
+Langues (Réglages → Apparence → Langue) : Français, English, Deutsch, Español, Italiano, 中文,
+Русский (comme HFImage ; au premier lancement : la langue d'HFImage, sinon celle de Windows).
+TxPix se relance pour changer de langue. Traductions d'HFImage, et pour les textes propres à
+TxPix, écrites avec l'aide d'une IA : corrections bienvenues (f4gop.denis@gmail.com).
+
+DATA auto (bouton à côté du mode, dans l'afficheur de fréquence ; comme HFImage) : allumé, le poste
+passe de LSB à LSB-DATA (ou USB à USB-DATA) juste avant chaque émission, puis revient en LSB / USB
+(vérifié par le CAT) ; éteint, TxPix ne touche pas au mode. Il faut un poste en CAT.
+
+Image TX à la souris (comme HFImage) : clic sur un logo, une image incrustée ou une bulle pour
+le choisir (cadre jaune), glisser pour le placer, molette pour la taille, Maj + molette pour
+tourner, double-clic sur un texte pour le modifier, Suppr pour l'enlever, clic droit : menu
+(ajouter un texte, un logo, une bulle enregistrée…). Clic sur une partie vide : ouvrir une image.
+GIF animés : joués dans l'aperçu TX et dans l'onglet RX ; un GIF animé part toujours animé
+(bulles dessinées sur chaque image, réduit s'il dépasse 2 Mo ; le logo n'est pas posé dessus).
+
+Roue crantée ⚙ (à côté de la fréquence, dans le cadre d'émission) : Texte waterfall, Site web /
+Digi-Sites, Carte des Rx OK, Poste radio, Serveur hybride, Apparence, dossier des WAV, À propos.
+Texte waterfall (comme HFImage et EasyPal) : un texte ou une image dessinés par des tonalités,
+lisibles sur la cascade des autres stations ; police, négatif, volume, sens (Auto : retourné en
+LSB pour se lire sur les cascades RF ; Normal pour les cascades audio) ; « Sauve » en WAV
+(et peut devenir begin.wav).
+
+Image du correspondant, Logo, Bulles (ligne sous le nom de l'image, comme HFImage) :
+- « Image du correspondant » + « … » : jusqu'à 8 images incrustées (images reçues ou images
+  du PC), placées à la souris, taille (molette), forme, rotation (Maj + molette), perspective,
+  légende « de F5XYZ — -7 dB » ; clic droit sur une image de « 30 dernières RX » :
+  « Répondre avec cette image » / « Ajouter cette image à mon image TX » ;
+- « Logo » : votre logo (bouton « … » → « Image du PC… » ; un PNG à fond transparent est
+  posé sans cadre, opacité réglable) ;
+- « Bulles… » : bulles de texte (parole, pensée, cri, cartouche, texte, néon, bandeau
+  défilant), phrases toutes prêtes, émoticônes ; émoticônes animées et bandeau défilant :
+  l'image part en GIF animé (2 Mo au plus).
+Les réglages d'HFImage (logo, images du PC, phrases, bulles enregistrées) sont repris au
+premier lancement. Émoticônes : Twemoji (© Twitter, Inc. et contributeurs), licence CC-BY 4.0.
+
+Carte des Rx OK (bouton « Carte » au-dessus de la liste Rx OK) : carte animée, les liaisons
+se dessinent depuis votre station puis un cercle pulse sur chaque station ; couleurs selon
+le S/N ; périodes Dernière heure / Aujourd'hui / Tout ; « Stations entendues aussi » ajoute
+en pointillés les stations entendues sans Rx OK. Molette : zoom, glisser : déplacer,
+double-clic : toute la carte. Les trames d'image et de Rx OK portent maintenant le locator
+(Réglages → Locator) ; elles restent lisibles par les versions précédentes. Une station sans
+locator est placée au centre de son pays (cercle vide). Fond de carte : Natural Earth.
+
+Apparence (Réglages → Apparence), comme HFImage : police, taille, gras, couleur du texte,
+ambiance (celles d'HFImage : Vert EasyPal, Sombre, Clair, Néon trio… ou « Personnalisée »
+tirée d'une seule couleur), thème selon la saison (Halloween, Noël), boutons arrondis,
+boutons en relief. Les réglages d'apparence d'HFImage sont repris au premier lancement.
+Un changement redessine la fenêtre : TxPix se relance tout seul (2 à 3 secondes).
+
+Site web / Digi-Sites (Réglages → « Site web / Digi-Sites… ») : comme HFImage et EasyPal,
+chaque image reçue est mise en ligne sur votre site sous le nom image1 (sans extension,
+les précédentes glissent : image2, image3…), avec un bandeau indicatif, date UTC, GMSK et
+bande. Vos images émises vont dans TX1.jpg … TX5.jpg, et la page txpix.html les montre.
+Adresse à donner à Digi-Sites : <lien public du dossier>/image1. Les réglages d'HFImage
+sont repris au premier lancement. Clic droit sur la grande image RX : la remettre en ligne.
+
+Le programme est un dossier (TxPix_F4GOP.exe + _internal) et non un seul .exe : il s'ouvre et
+se ferme bien plus vite. Gardez tout le dossier TxPix_F4GOP ensemble.
+Fabriquer soi-même le programme Windows (facultatif, GitHub le fait à chaque version) :
+double-clic sur construire_exe.bat dans le dossier src.
+
+Licence : GNU GPL v3 (voir LICENSE.txt).
+Programme écrit par F4GOP avec l'aide d'une intelligence artificielle (Claude, Anthropic).
+Contact : f4gop.denis@gmail.com

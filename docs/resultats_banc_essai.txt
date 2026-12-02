@@ -1,0 +1,11 @@
+12 trames par point ; decalage de frequence aleatoire +-100 Hz
+
+=== 250 bauds  (trame 5.6 s, 80 octets, debit image 13.9 octets/s) ===
+SNR (dB/2500 Hz)        -12   -9   -6   -3    0    3    6    9   12   15
+AWGN                      0    0   92  100  100  100  100  100  100  100
+Bon (ITU Good)            0    0   33   42   67   83  100   83  100  100
+Moyen (ITU Moderate)      0    0   17   17   50   67   92   92   92  100
+Mauvais (ITU Poor)        0    0    0    0    8   33   75   67   75   58
+NVIS                      0    0    0    0    0    0    0    0    0    0
+
+(% de trames decodees, CRC bon)  duree 190 s

@@ -1,0 +1,9 @@
+# Pour lancer TxPix depuis les sources : python src/txpix.py
+numpy
+scipy
+pillow
+sounddevice
+pyserial
+certifi
+customtkinter
+comtypes ; sys_platform == "win32"

@@ -1,0 +1,4398 @@
+"""TxPix F4GOP - images en mode hybride, annoncées par une trame GMSK sur la HF.
+
+Émission : l'image est déposée par FTP sur le site de l'opérateur, vérifiée par son
+lien public, puis une courte trame GMSK (indicatif, taille, CRC32, date, dossier)
+part sur l'air. Réception : la trame est décodée, l'image téléchargée, vérifiée
+(taille + CRC32) et affichée. Poste radio (CAT / PTT) et FTP : modules d'HFImage.
+
+Interface : CustomTkinter (thème sombre ou clair), fenêtres TX et RX côte à côte.
+"""
+import contextlib
+import io
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import traceback
+import random
+import zlib
+import shutil
+import wave
+from tkinter import ttk, filedialog, messagebox
+
+import customtkinter as ctk
+import numpy as np
+from scipy.signal import butter, sosfilt, sosfilt_zi
+
+import modem
+import channel
+import hframe
+import hybrid
+import qsldlg
+import radio
+import radiodlg
+import websync
+import look
+import subprocess
+import rxokmap
+import decodlg
+import wftdlg
+import imageview
+import lang
+import translate
+import webbrowser
+import datadir
+import updater
+from lang import tr
+import imgfmt
+import txedit
+import bubbles
+import audio
+
+try:
+    import sounddevice as sd
+except Exception:            # PortAudio absent
+    sd = None
+from PIL import Image, ImageDraw, ImageOps
+
+VERSION = "0.33"
+FS_CARD = 48000
+RATIO = FS_CARD // modem.FS
+WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
+LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.6}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
+THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
+WF_RANGE = {"Faible": 40.0, "Normal": 30.0, "Fort": 20.0}   # écart minimal des couleurs (dB)
+SILENT_DBFS = -90.0           # en dessous : entrée muette (poste éteint, câble débranché)
+SPEC_H = 38                   # hauteur de la courbe du spectre au-dessus de la cascade
+WF_TOP = SPEC_H + 20          # spectre + échelle + trait de la bande
+WF_FMAX = 3000.0
+NFFT = 1024
+PIC_W, PIC_H = 760, 520
+THUMB_W, THUMB_H = 168, 126
+HOME = os.path.expanduser("~")
+CONF_PATH = os.path.join(HOME, ".txpix.json")
+HFIMAGE_CONF = os.path.join(HOME, ".hfimage.json")
+DATA_DIR = RX_DIR = TX_DIR = WAV_DIR = LOG_CSV = ""
+
+
+def set_data_dir(d):
+    """0.33 : dossier de travail (Documents\\TxPix par défaut, ou au choix)."""
+    global DATA_DIR, RX_DIR, TX_DIR, WAV_DIR, LOG_CSV
+    DATA_DIR = d
+    RX_DIR = os.path.join(d, "Images reçues")
+    TX_DIR = os.path.join(d, "Images envoyées")
+    WAV_DIR = os.path.join(d, "WAV")
+    LOG_CSV = os.path.join(d, "stations.csv")
+
+
+set_data_dir(datadir.OLD_DIR)      # jusqu'au choix (App) : emplacement d'avant la 0.33
+
+
+def migrate_from_gmskpix():
+    """0.27 : GMSKPix devient TxPix. Le dossier, les réglages et l'état du site web de GMSKPix
+    sont repris tels quels (renommés), une seule fois."""
+    moves = ((os.path.join(HOME, "GMSKPix"), os.path.join(HOME, "TxPix")),
+             (os.path.join(HOME, ".gmskpix.json"), CONF_PATH),
+             (os.path.join(HOME, ".gmskpix_web.json"), os.path.join(HOME, ".txpix_web.json")))
+    done = []
+    for old, new in moves:
+        if os.path.exists(old) and not os.path.exists(new):
+            try:
+                os.replace(old, new)
+                done.append(os.path.basename(new))
+            except OSError:
+                if os.path.isfile(old):
+                    try:
+                        shutil.copy2(old, new)
+                        done.append(os.path.basename(new))
+                    except OSError:
+                        pass
+    return done
+
+
+MIGRATED = migrate_from_gmskpix()
+DIALS = ["7,058", "7,110", "14,233"]
+SUBDIR = "txpix"            # dossier par défaut ; sous-dossier seulement dans celui d'HFImage
+
+
+def hfimage_wav_dirs():
+    """Dossiers WAV possibles d'HFImage (Documents, Documents dans OneDrive)."""
+    home = os.path.expanduser("~")
+    roots = [os.path.join(home, "Documents")]
+    for env in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        if os.environ.get(env):
+            roots.append(os.path.join(os.environ[env], "Documents"))
+    roots.append(os.path.join(home, "OneDrive", "Documents"))
+    return [os.path.join(r, "HFImage", "wav") for r in roots]
+
+
+def setup_wav_dir(conf):
+    """0.26 : noms d'HFImage (begin.wav / end.wav) ; fichiers WAV d'HFImage recopiés une fois."""
+    try:
+        os.makedirs(WAV_DIR, exist_ok=True)
+        for old, new in (("debut.wav", "begin.wav"), ("fin.wav", "end.wav")):
+            po, pn = os.path.join(WAV_DIR, old), os.path.join(WAV_DIR, new)
+            if os.path.exists(po) and not os.path.exists(pn):
+                os.replace(po, pn)
+        if conf.get("wav_import_done"):
+            return None
+        conf["wav_import_done"] = True
+        n = 0
+        for d in hfimage_wav_dirs():
+            if not os.path.isdir(d):
+                continue
+            for f in os.listdir(d):
+                if f.lower().endswith(".wav") and not os.path.exists(os.path.join(WAV_DIR, f)):
+                    shutil.copy2(os.path.join(d, f), os.path.join(WAV_DIR, f))
+                    n += 1
+            break
+        return ("Fichiers WAV repris d'HFImage : %d" % n) if n else None
+    except OSError:
+        return None
+
+
+def hfimage_dir():
+    """Dossier hybride d'HFImage sur le serveur (s'il est installé), sinon None."""
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            d = (json.load(f).get("hyb_dir") or "").strip().strip("/")
+        return d or None
+    except Exception:
+        return None
+
+
+def same_dir(a, b):
+    return (a or "").strip().strip("/").lower() == (b or "").strip().strip("/").lower()
+SIZES = ["Originale", "1920 px", "1600 px", "1280 px", "1024 px", "800 px", "640 px"]
+QUALITIES = ["95", "90", "85", "80", "70", "60", "50"]
+
+# couleurs (clair, sombre)
+C_BG = ("#eef1f5", "#14171c")
+C_CARD = ("#ffffff", "#1d2128")
+C_CARD2 = ("#f4f6f9", "#232830")
+C_BORDER = ("#d9dee6", "#2c323c")
+C_MUTED = ("#6b7684", "#8f9aa7")
+C_TEXT = ("#1c2430", "#e4e8ee")
+C_ACCENT = ("#2f7de1", "#3b8ef0")
+C_ACCENT_H = ("#2569c2", "#2f7de1")
+C_TX = ("#e0563b", "#ff6b4a")
+C_TX_H = ("#c4462e", "#e0563b")
+C_OK = ("#1f9e5a", "#2fbf71")
+C_OFF = ("#8a94a1", "#5d6773")
+C_WARN = ("#d08a00", "#e8a317")
+C_PIC = ("#e6e9ee", "#0f1216")
+C_FREQ = ("#d0790a", "#ffb347")
+C_ON_ACCENT = ("#ffffff", "#ffffff")       # texte sur la couleur d'accent
+SASH_COL = C_BORDER
+
+
+# --------------------------------------------- apparence (ambiance, police), comme HFImage
+LOOK = {"family": None, "delta": 0, "bold": False}
+_CTkFontBase = ctk.CTkFont
+
+
+class LookFont(_CTkFontBase):
+    """Police réglée dans « Apparence » : famille, taille (+/-), gras."""
+
+    def __init__(self, family=None, size=None, weight=None, **kw):
+        if size is not None:
+            size = max(6, int(size) + LOOK["delta"])
+        if LOOK["bold"]:
+            weight = "bold"
+        if family is None and LOOK["family"]:
+            family = LOOK["family"]
+        super().__init__(family=family, size=size, weight=weight, **kw)
+
+
+def apply_look(conf):
+    """Avant de construire la fenêtre : couleurs de l'ambiance, police, couleur du texte."""
+    g = globals()
+    name, P = look.palette(conf)
+    if P:
+        two = lambda c: (c, c)
+        g.update(C_BG=two(P["bg"]), C_CARD=two(P["panel"]), C_CARD2=two(P["button"]),
+                 C_BORDER=two(P["border"]), C_MUTED=two(P["muted"]), C_TEXT=two(P["button_fg"]),
+                 C_ACCENT=two(P["accent"]), C_ACCENT_H=two(look.shade(P["accent"], -0.18)),
+                 C_PIC=two(P["field"]), C_ON_ACCENT=two(P["accent_fg"]),
+                 C_OFF=two(look.shade(P["muted"], -0.35 if P["dark"] else 0.35)),
+                 SASH_COL=two(look.shade(P["border"], -0.55 if P["dark"] else 0.4)))
+        mode = "dark" if P["dark"] else "light"
+    else:
+        mode = "dark" if conf.get("appearance", "Sombre") == "Sombre" else "light"
+    tc = conf.get("text_color")
+    if tc:
+        g["C_TEXT"] = (tc, tc)
+    ctk.set_appearance_mode(mode)
+    ctk.set_default_color_theme("blue")
+    T = ctk.ThemeManager.theme
+    fam = conf.get("font_family")
+    LOOK.update(family=None if not fam or fam.startswith("(") else fam, delta=look.font_delta(conf),
+                bold=bool(conf.get("font_bold")))
+    T["CTkFont"]["size"] = 13 + LOOK["delta"]
+    if LOOK["family"]:
+        T["CTkFont"]["family"] = LOOK["family"]
+    if LOOK["bold"]:
+        T["CTkFont"]["weight"] = "bold"
+    ctk.CTkFont = LookFont
+    if P or tc:
+        fg = C_TEXT
+        T["CTkLabel"]["text_color"] = fg
+        T["CTkCheckBox"]["text_color"] = fg
+        T["CTkSwitch"]["text_color"] = fg
+        T["CTkRadioButton"]["text_color"] = fg
+    if P:
+        acc, acc_h, on, bd, field, btn = C_ACCENT, C_ACCENT_H, C_ON_ACCENT, C_BORDER, C_PIC, C_CARD2
+        fg, muted, panel, bg = C_TEXT, C_MUTED, C_CARD, C_BG
+        T["CTk"]["fg_color"] = T["CTkToplevel"]["fg_color"] = bg
+        T["CTkFrame"].update(fg_color=panel, top_fg_color=btn, border_color=bd)
+        T["CTkButton"].update(fg_color=acc, hover_color=acc_h, text_color=on, border_color=bd)
+        T["CTkCheckBox"].update(fg_color=acc, hover_color=acc_h, border_color=muted, checkmark_color=on)
+        T["CTkSwitch"].update(fg_color=bd, progress_color=acc, button_color=fg, button_hover_color=muted)
+        T["CTkRadioButton"].update(fg_color=acc, hover_color=acc_h, border_color=muted)
+        T["CTkSlider"].update(fg_color=bd, progress_color=acc, button_color=acc, button_hover_color=acc_h)
+        T["CTkProgressBar"].update(fg_color=bd, progress_color=acc, border_color=bd)
+        T["CTkEntry"].update(fg_color=field, border_color=bd, text_color=fg, placeholder_text_color=muted)
+        T["CTkTextbox"].update(fg_color=field, border_color=bd, text_color=fg,
+                               scrollbar_button_color=SASH_COL, scrollbar_button_hover_color=muted)
+        T["CTkScrollbar"].update(button_color=SASH_COL, button_hover_color=muted)
+        T["CTkOptionMenu"].update(fg_color=btn, button_color=bd, button_hover_color=muted, text_color=fg)
+        T["CTkComboBox"].update(fg_color=field, border_color=bd, button_color=bd, button_hover_color=muted,
+                                text_color=fg)
+        T["CTkSegmentedButton"].update(fg_color=bd, selected_color=acc, selected_hover_color=acc_h,
+                                       unselected_color=btn, unselected_hover_color=bd, text_color=fg)
+        T["DropdownMenu"].update(fg_color=panel, hover_color=bd, text_color=fg)
+        T["CTkScrollableFrame"]["label_fg_color"] = btn
+    return name
+
+DEFAULT_CONF = {
+    "callsign": "", "fc": 1500, "out_dev": "", "in_dev": "", "level": 0.3,
+    "repeats": 1, "size": "1280 px", "quality": 80, "auto_rx": True, "appearance": "Sombre",
+    "dials": DIALS, "dial": "7,058", "auto_rxok": False, "txt_inclus": False, "wait_free": True,
+    "msg": "", "locator": "", "wf_contrast": "Normal",
+    "radio": dict(radio.DEFAULTS), "rig_presets": {}, "rig_preset": "",
+    "hyb": {"host": "", "port": 21, "user": "", "pass": "", "dir": SUBDIR, "tls": False,
+            "url": "", "keep": 10},
+}
+
+
+def fmt_size(n):
+    return "%.0f ko" % (n / 1024) if n < 1024 * 1024 else "%.2f Mo" % (n / 1048576)
+
+
+def colormap(v):
+    stops = np.array([[2, 6, 24], [0, 40, 140], [0, 170, 220],
+                      [250, 220, 0], [255, 255, 255]], dtype=np.float64)
+    x = np.clip(v, 0, 1) * (len(stops) - 1)
+    i = np.minimum(x.astype(int), len(stops) - 2)
+    f = (x - i)[..., None]
+    return (stops[i] * (1 - f) + stops[i + 1] * f).astype(np.uint8)
+
+
+def draw_logo(size, color, bg=None):
+    """Logo TxPix dessiné (point et ondes radio) : le caractère « ◉ » s'affichait mal sous Windows."""
+    k = 8
+    S = size * k
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+    c = S / 2
+    if bg:
+        d.ellipse([S * 0.02, S * 0.02, S * 0.98, S * 0.98],
+                  fill=tuple(int(bg[i:i + 2], 16) for i in (1, 3, 5)) + (255,))
+    r = S * 0.13
+    d.ellipse([c - r, c - r, c + r, c + r], fill=col + (255,))
+    for rr, a in ((0.30, 255), (0.46, 170)):
+        R, w = S * rr, int(S * 0.075)
+        for start, end in ((-50, 50), (130, 230)):
+            d.arc([c - R, c - R, c + R, c + R], start=start, end=end, fill=col + (a,), width=w)
+    return im.resize((size, size), Image.LANCZOS)
+
+
+WF_LUT = colormap(np.arange(256) / 255.0)          # 0.23 : couleurs de la cascade par table (rapide)
+
+
+DEDICATION = ("TxPix est dédié à Richard B. Come, W3WVG (Dick), d'Erie, Pennsylvanie, USA, auteur "
+              "d'EZ Pix et de Digi-Sites, en remerciement pour son travail au service des radioamateurs "
+              "qui échangent des images.")
+
+
+def draw_us_flag(w=30, h=16):
+    """Petit drapeau américain dessiné (pas de fichier image)."""
+    k = 4
+    W, H = w * k, h * k
+    im = Image.new("RGB", (W, H), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    sh = H / 13
+    for i in range(0, 13, 2):
+        d.rectangle([0, i * sh, W, (i + 1) * sh], fill=(178, 34, 52))
+    cw, ch = W * 0.4, sh * 7
+    d.rectangle([0, 0, cw, ch], fill=(60, 59, 110))
+    for r in range(5):
+        for c in range(6 if r % 2 == 0 else 5):
+            x = cw * (c + (0.5 if r % 2 == 0 else 1.0)) / 6.5
+            y = ch * (r + 0.6) / 5.3
+            d.ellipse([x - k * 0.9, y - k * 0.9, x + k * 0.9, y + k * 0.9], fill=(255, 255, 255))
+    return im.resize((w, h), Image.LANCZOS)
+
+
+def fit(img, w, h):
+    s = min(w / img.width, h / img.height)
+    return max(1, int(img.width * s)), max(1, int(img.height * s))
+
+
+def load_font(size, bold=False):
+    from PIL import ImageFont
+    names = (["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"] if bold else
+             ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"])
+    for n in names:
+        for d in ("", "C:/Windows/Fonts/", "/usr/share/fonts/truetype/dejavu/"):
+            try:
+                return ImageFont.truetype(d + n, size)
+            except OSError:
+                continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def placeholder(w, h, text, dark=True):
+    im = Image.new("RGB", (w, h), (15, 18, 22) if dark else (230, 233, 238))
+    d = ImageDraw.Draw(im)
+    try:
+        d.text((w // 2, h // 2), text, fill=(110, 120, 132), anchor="mm", font_size=16)
+    except TypeError:
+        d.text((w // 2 - 60, h // 2 - 8), text, fill=(110, 120, 132))
+    return im
+
+
+# ----------------------------------------------------------------- réglages
+
+def _import_qsl(conf):
+    """Style et modèles de carte QSL d'HFImage, repris une fois s'ils existent."""
+    if "qsl_style" in conf or not os.path.exists(HFIMAGE_CONF):
+        return
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            hc = json.load(f)
+    except Exception:
+        return
+    if hc.get("qsl_style"):
+        conf["qsl_style"] = hc["qsl_style"]
+    if hc.get("qsl_models") and not conf.get("qsl_models"):
+        conf["qsl_models"] = hc["qsl_models"]
+    if not conf.get("locator") and hc.get("locator"):
+        conf["locator"] = hc["locator"]
+
+
+WEB_KEYS = ("web_on", "web_tx", "web_dir", "web_url", "web_count", "web_block", "web_own",
+            "web_host", "web_port", "web_user", "web_pass", "web_tls")
+
+
+def _import_deco(conf):
+    """Image du correspondant, logo, bulles : réglages d'HFImage repris une fois."""
+    if conf.get("deco_done") or not os.path.exists(HFIMAGE_CONF):
+        conf["deco_done"] = True
+        return
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            decodlg.import_hfimage(conf, json.load(f))
+    except Exception:
+        conf["deco_done"] = True
+
+
+def _import_wft(conf):
+    """Texte waterfall : réglages d'HFImage repris une fois."""
+    if conf.get("wft_done") or not os.path.exists(HFIMAGE_CONF):
+        conf["wft_done"] = True
+        return
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            wftdlg.import_hfimage(conf, json.load(f))
+    except Exception:
+        conf["wft_done"] = True
+
+
+def _import_data(conf):
+    """DATA auto : réglage d'HFImage repris une fois (allumé / éteint)."""
+    if "data_policy" in conf:
+        return
+    conf["data_policy"] = "none"
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            hc = json.load(f)
+    except Exception:
+        return
+    if "msg_translate" in hc and "msg_translate" not in conf:     # 0.32 : traduction des messages
+        conf["msg_translate"] = bool(hc["msg_translate"])
+    p = hc.get("data_policy")
+    if p not in ("auto", "none"):                 # anciennes versions d'HFImage
+        p = "auto" if hc.get("data_auto") or (hc.get("radio") or {}).get("set_mode") == "data" else "none"
+    conf["data_policy"] = p
+
+
+def _import_look(conf):
+    """Réglages d'apparence d'HFImage (police, ambiance…), repris une fois s'ils existent."""
+    if "look_done" in conf:
+        return
+    conf["look_done"] = True
+    if not os.path.exists(HFIMAGE_CONF):
+        return
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            conf.update(look.from_hfimage(json.load(f)))
+    except Exception:
+        pass
+
+
+def _import_web(conf):
+    """Réglages « Site web / Digi-Sites » d'HFImage, repris une fois s'ils existent."""
+    if "web_dir" in conf or not os.path.exists(HFIMAGE_CONF):
+        return
+    try:
+        with open(HFIMAGE_CONF, encoding="utf-8") as f:
+            hc = json.load(f)
+    except Exception:
+        return
+    for k in WEB_KEYS:
+        if k in hc:
+            conf[k] = hc[k]
+
+
+def load_conf():
+    conf = json.loads(json.dumps(DEFAULT_CONF))
+    if os.path.exists(CONF_PATH):
+        try:
+            with open(CONF_PATH, encoding="utf-8") as f:
+                saved = json.load(f)
+            hyb = dict(conf["hyb"], **saved.get("hyb", {}))
+            conf.update(saved)
+            conf["hyb"] = hyb
+            conf["radio"] = dict(radio.DEFAULTS, **(saved.get("radio") or {}))
+        except Exception:
+            pass
+        _import_qsl(conf)
+        _import_web(conf)
+        _import_look(conf)
+        _import_deco(conf)
+        _import_wft(conf)
+        _import_data(conf)
+        if conf.get("ambiance") == "GMSKPix":     # 0.27 : ambiance d'origine renommée
+            conf["ambiance"] = look.TXPIX
+        if MIGRATED:
+            return conf, "GMSKPix devient TxPix : réglages, images et fichiers WAV repris."
+        return conf, None
+    if os.path.exists(HFIMAGE_CONF):          # premier lancement : réglages d'HFImage
+        try:
+            with open(HFIMAGE_CONF, encoding="utf-8") as f:
+                hc = json.load(f)
+            conf["callsign"] = hc.get("callsign", "") or ""
+            conf["radio"] = radio.from_conf(hc)
+            conf["rig_presets"] = hc.get("rig_presets") or {}
+            conf["rig_preset"] = hc.get("rig_preset", "") or ""
+            hdir = (hc.get("hyb_dir") or "hfimage").strip().strip("/")
+            hurl = (hc.get("hyb_url") or "").strip()
+            conf["hyb"].update(host=hc.get("hyb_host", ""), port=int(hc.get("hyb_port", 21) or 21),
+                               user=hc.get("hyb_user", ""), **{"pass": hc.get("hyb_pass", "")},
+                               tls=bool(hc.get("hyb_tls")))
+            # dossier « txpix » à côté de celui d'HFImage : …/hfimage/ -> …/txpix/
+            last = hdir.rsplit("/", 1)[-1]
+            if hurl.rstrip("/").lower().endswith("/" + last.lower()):
+                parent_dir = hdir.rsplit("/", 1)[0] + "/" if "/" in hdir else ""
+                conf["hyb"]["dir"] = parent_dir + SUBDIR
+                conf["hyb"]["url"] = hurl.rstrip("/")[: -len(last)] + SUBDIR + "/"
+            else:                              # lien inhabituel : dossier d'HFImage (+ sous-dossier)
+                conf["hyb"]["dir"], conf["hyb"]["url"] = hdir, hurl
+            _import_qsl(conf)
+            _import_web(conf)
+            _import_look(conf)
+            _import_deco(conf)
+            _import_wft(conf)
+            _import_data(conf)
+            return conf, ("Réglages repris d'HFImage (indicatif, poste radio, serveur hybride, carte QSL, "
+                          "site web, apparence).")
+        except Exception as e:
+            return conf, "Réglages d'HFImage illisibles (%s)" % e
+    return conf, None
+
+
+# ------------------------------------------------------- chaîne de réception
+
+class Waterfall:
+    def __init__(self):
+        self.rest = np.zeros(0)
+        self.win = np.hanning(NFFT)
+        self.freqs = np.fft.rfftfreq(NFFT, 1 / modem.FS)
+        self.cols = np.interp(np.linspace(0, WF_FMAX, WF_W), self.freqs,
+                              np.arange(len(self.freqs))).astype(int)
+        self.hist = []            # puissances (linéaires) des dernières secondes, pour le S/N
+
+    def rows(self, audio):
+        x = np.concatenate([self.rest, audio])
+        n = len(x) // NFFT
+        self.rest = x[n * NFFT:]
+        if n == 0:
+            return None
+        seg = x[: n * NFFT].reshape(n, NFFT) * self.win
+        p = np.abs(np.fft.rfft(seg, axis=1)) ** 2
+        self.hist.extend(p)
+        self.hist = self.hist[-int(12 * modem.FS / NFFT):]
+        return 10 * np.log10(p + 1e-12)[:, self.cols]
+
+    def snr(self, f_sig, seconds):
+        """S/N (dB dans 2500 Hz) du signal centré sur f_sig, sur les dernières secondes."""
+        k = max(4, int(seconds * modem.FS / NFFT))
+        if len(self.hist) < k:
+            return None
+        sp = np.mean(self.hist[-k:], axis=0)
+        f = self.freqs
+        df = f[1] - f[0]
+        band = np.abs(f - f_sig) <= 0.65 * modem.BAUD
+        quiet = (f > 300) & (f < 2700) & (np.abs(f - f_sig) > 1.2 * modem.BAUD)
+        if not quiet.any():
+            return None
+        noise = np.median(sp[quiet])
+        sig = np.sum(sp[band] - noise)
+        if sig <= 0:
+            return -30.0
+        return float(10 * np.log10(sig / (noise * 2500.0 / df)))
+
+
+class Decim48to12:
+    def __init__(self):
+        self.sos = butter(8, 5000, fs=FS_CARD, output="sos")
+        self.zi = sosfilt_zi(self.sos) * 0
+        self.ph = 0
+
+    def process(self, x):
+        y, self.zi = sosfilt(self.sos, x, zi=self.zi)
+        start = (-self.ph) % RATIO
+        self.ph = (self.ph + len(x)) % RATIO
+        return y[start::RATIO]
+
+
+# ------------------------------------------------------------- petits widgets
+
+def card(master, title=None, accent=None):
+    f = ctk.CTkFrame(master, fg_color=C_CARD, corner_radius=14, border_width=1, border_color=C_BORDER)
+    if title:
+        h = ctk.CTkFrame(f, fg_color="transparent")
+        h.pack(fill="x", padx=14, pady=(12, 4))
+        if accent:
+            ctk.CTkFrame(h, width=10, height=10, corner_radius=5, fg_color=accent).pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(h, text=title, font=ctk.CTkFont(size=13, weight="bold"),
+                     text_color=C_TEXT).pack(side="left")
+        f.header = h
+    return f
+
+
+class _SMeter(tk.Canvas):
+    """S-mètre gradué (1 3 5 7 9 +20 +60), comme celui d'HFImage."""
+    MARKS = [("1", 1), ("3", 3), ("5", 5), ("7", 7), ("9", 9), ("+20", 9 + 20 / 6), ("+60", 9 + 60 / 6)]
+
+    def __init__(self, master, app):
+        super().__init__(master, width=180, height=24, highlightthickness=0, bd=0)
+        self.app = app
+        self.frac = 0.0
+        self.bind("<Configure>", lambda e: self.draw())
+
+    def set(self, frac):
+        frac = float(min(1, max(0, frac)))
+        if abs(frac - self.frac) > 0.003:
+            self.frac = frac
+            self.draw()
+
+    def draw(self):
+        dark = ctk.get_appearance_mode() == "Dark"
+        i = 1 if dark else 0
+        self.configure(bg=C_CARD[i])
+        self.delete("all")
+        w = max(50, self.winfo_width())
+        top = 4
+        self.create_rectangle(0, top, w, top + 6, fill=C_CARD2[i], width=0)
+        self.create_rectangle(0, top, w * self.frac, top + 6, fill=C_ACCENT[i], width=0)
+        span = 9 + 60 / 6
+        for lab, su in self.MARKS:
+            x = su / span * (w - 1)
+            self.create_line(x, top + 6, x, top + 9, fill=C_MUTED[i])
+            self.create_text(min(max(x, 5), w - 9), top + 15, text=lab, fill=C_TX[i] if "+" in lab else C_MUTED[i],
+                             font=("Segoe UI", 6))
+
+
+class Pill(ctk.CTkLabel):
+    def __init__(self, master, text="", color=C_OFF):
+        super().__init__(master, text=text, corner_radius=12, fg_color=C_CARD2, text_color=C_TEXT,
+                         font=ctk.CTkFont(size=12), height=26, padx=12)
+        self.set(text, color)
+
+    def set(self, text, color):
+        self.configure(text="●  " + tr(text), text_color=color)
+
+
+# --------------------------------------------------------------- interface
+
+class EditBridge:
+    """Pont entre l'éditeur à la souris d'HFImage (txedit.py) et TxPix : mêmes noms de fonctions
+    qu'HFImage, branchés sur les incrustations et les bulles de TxPix (decodlg.Deco)."""
+    PIP_MAX_N = decodlg.PIP_MAX_N
+
+    def __init__(self, app):
+        self.__dict__["_app"] = app
+        self.__dict__["_cmp_edit_click"] = False
+        self.__dict__["_pip_cache"] = None
+
+    def __getattr__(self, name):                # le reste (conf, src_img, tx_busy, log…) : l'application
+        return getattr(self._app, name)
+
+    def __setattr__(self, name, value):
+        self.__dict__[name] = value
+
+    @property
+    def bubbles(self):
+        return self._app.deco.bubbles
+
+    @property
+    def pips(self):
+        return self._app.deco.pips
+
+    def _pip_thumb(self, path):
+        return self._app.deco.thumb(path)
+
+    def _pip_caption(self, p):
+        return self._app.deco.caption(p)
+
+    def _pip_visible(self, p):
+        return self._app.deco.visible(p)
+
+    def _pip_mine(self, p):
+        return self._app.deco.mine(p)
+
+    def _pip_new(self, cand):
+        return self._app.deco.new_pip(cand)
+
+    def _pip_save_layouts(self):
+        self._app.deco.save_layouts()
+
+    def _save_conf_file(self):
+        self._app.deco.save()
+
+    def _pip_remember_local(self, path):
+        self._app.deco.remember_local(path)
+
+    def _pip_candidates(self):
+        return self._app.deco.candidates(RX_DIR)
+
+    def _banner_cy(self):
+        return self._app.deco.banner_cy()
+
+    def _saved_bubbles(self):
+        return self._app.deco.saved_bubbles()
+
+    def _saved_bubble_new(self, d):
+        return self._app.deco.saved_bubble_new(d)
+
+    def _saved_bubble_label(self, d):
+        return self._app.deco.saved_bubble_label(d)
+
+    def _save_bubble(self, b):
+        return self._app.deco.save_bubble(b)
+
+    def pip_dialog(self):
+        self._app.deco.pip_dialog(RX_DIR)
+
+    def bubble_dialog(self):
+        self._app.deco.bubble_dialog()
+
+    def prepare(self):
+        self._app._update_preview()
+
+    def open_image(self):
+        self._app.choose_image()
+
+    @staticmethod
+    def _tr(s):
+        return s
+
+    def _edit_preview(self, size):
+        return self._app._edit_preview(size)
+
+    def _edit_info(self, msg):
+        messagebox.showinfo("TxPix", msg)
+
+    def _edit_error(self, msg):
+        messagebox.showerror("TxPix", msg)
+
+    def _edit_ask_file(self):
+        return filedialog.askopenfilename(parent=self._app, title="Image à incruster", filetypes=[
+            ("Images", " ".join("*" + e for e in decodlg.PIP_LOCAL_TYPES)), ("Tous les fichiers", "*.*")])
+
+    def _edit_ask_text(self, initial, title="Texte", single=False):
+        """Petite fenêtre de saisie (plusieurs lignes possibles) -> texte, ou None si Annuler."""
+        app = self._app
+        app._style_ttk()
+        w = tk.Toplevel(app)
+        w.title(title)
+        w.transient(app)
+        f = ttk.Frame(w, padding=10)
+        f.pack(fill="both", expand=True)
+        res = [None]
+        if single:
+            v = tk.StringVar(value=initial)
+            e = ttk.Entry(f, textvariable=v, width=40)
+            e.pack(fill="x")
+            e.focus_set()
+            get = v.get
+        else:
+            t = tk.Text(f, width=40, height=4, wrap="word", font=("TkDefaultFont", 11))
+            t.pack(fill="both", expand=True)
+            t.insert("1.0", initial)
+            t.focus_set()
+            get = lambda: t.get("1.0", "end").rstrip("\n")
+        b = ttk.Frame(f)
+        b.pack(fill="x", pady=(8, 0))
+        ttk.Button(b, text="OK", command=lambda: (res.__setitem__(0, get()), w.destroy())).pack(side="right")
+        ttk.Button(b, text="Annuler", command=w.destroy).pack(side="right", padx=6)
+        w.bind("<Escape>", lambda e: w.destroy())
+        w.grab_set()
+        w.wait_window()
+        return res[0]
+
+    def paste_image(self):
+        self._app.paste_image()
+
+    def save_tx_image(self):
+        self._app.save_tx_image()
+
+    def copy_tx_image(self):
+        self._app.copy_tx_image()
+
+
+class App(ctk.CTk):
+    def __init__(self):
+        self.conf, first_msg = load_conf()
+        if not self.conf.get("lang"):             # 0.31 : langue d'HFImage, sinon celle de Windows
+            try:
+                with open(HFIMAGE_CONF, encoding="utf-8") as f:
+                    self.conf["lang"] = json.load(f).get("lang") or ""
+            except Exception:
+                pass
+            self.conf["lang"] = self.conf.get("lang") or lang.i18n.detect_lang()
+        lang.install(self.conf["lang"])
+        self.look_name = apply_look(self.conf)
+        super().__init__(fg_color=C_BG)
+        self.title("TxPix F4GOP  v%s" % VERSION)
+        self._set_icon()
+        dmsg = self._setup_data_dir()             # 0.33 : Documents\TxPix ou dossier au choix
+        self.geometry(self.conf.get("win_geom") or "1330x1010")
+        self.minsize(1260, 940)
+        self.radio_cfg = self.conf["radio"]
+        self.q = queue.Queue()
+        self.tx_busy = False
+        self.stop_tx_flag = threading.Event()
+        self.rx_stop = threading.Event()
+        self.in_stream = None
+        self.rx_pause = False
+        self.rig = None
+        self.rig_lock = threading.RLock()
+        self._radio_win = None
+        self.src_img = None
+        self.src_path = None
+        self.src_bytes = None
+        self.deco = decodlg.Deco(self)    # image du correspondant, logo, bulles (comme HFImage)
+        self._prep_cache = {}
+        self._gif_job = None
+        self.last_upload = None
+        self.seen = {}
+        self.snr_of = {}                  # nom de fichier -> S/N de l'annonce
+        self.sent = {}                    # CRC -> nom des images que j'ai envoyées
+        self.rxok = []                    # confirmations reçues : dict(call, snr, time, name)
+        self.pending_ok = None            # Rx OK à envoyer : (indicatif, crc, snr)
+        self.rx_wf = None                 # cascade de l'écoute (fréquence libre ?)
+        import collections
+        self.rx_hist = collections.deque(maxlen=int(15 * 60 * 10))   # 15 min de réception (blocs de 0,1 s)
+        self.seen_txt = {}
+        self.rig_freq = None
+        self.rig_err = None
+        self.current = None
+        self.locs = dict(self.conf.get("locs") or {})   # indicatif -> locator (lu dans les trames)
+        self._map_win = None
+        self.web = websync.WebSync(os.path.join(HOME, ".txpix_web.json"),
+                                   log=lambda m: self.ui(self.log, m))
+        self.wf_data = np.full((WF_H, WF_W), -60.0)
+        # 0.21 : couleurs fixées à l'arrivée de chaque ligne (comme HFImage) : bas / haut de l'échelle
+        # par ligne, et lignes d'émission repérées (trait rouge « TX »)
+        self.wf_lo = np.full(WF_H, -60.0)
+        self.wf_hi = np.full(WF_H, -30.0)
+        self.wf_tx = np.zeros(WF_H, bool)
+        self.wf_floor = None
+        self.wf_peak = None
+        self.tx_mon = None                # son de l'émission en cours (montré dans la cascade)
+        self.rec_wav = None               # ● Enregistrer RX (fenêtre WAVE)
+        self.rec_path = None
+        self.rec_lock = threading.Lock()
+        self.rx_hold = 0.0                # poste encore muet juste après l'émission
+        self.wf_rows = 0
+        self.wf_dirty = False
+        self.rx_peak = 0.0
+        self.rx_dbfs = None
+        self.rx_demod = None
+        self.rig_smeter = None
+        self.last_snr = None
+        self._imgs = {}
+        os.makedirs(RX_DIR, exist_ok=True)
+        self._style_ttk()
+        self._build()
+        self._load_gallery()
+        self._load_log()
+        self._update_preview()
+        self._update_pills()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        threading.Thread(target=self._rig_poll, daemon=True).start()
+        self.after(100, self._poll)
+        self.after(400, self._restore_layout)
+        self._shape_buttons(self)
+        if first_msg:
+            self.log(first_msg)
+        if dmsg:
+            self.log(dmsg)
+        self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
+        ures = updater.cleanup()
+        if ures == "ok":
+            self.log(tr("Mise à jour installée : TxPix {0}").format(VERSION))
+        elif ures == "echec":
+            self.log(tr("Mise à jour incomplète : téléchargez TxPix depuis GitHub ({0})").format(updater.PAGE_URL))
+        if self.conf.get("update_check", True):
+            self.after(6000, lambda: self.check_update(quiet=True))
+        wmsg = setup_wav_dir(self.conf)
+        if wmsg:
+            self.log(wmsg)
+            self.save_conf()
+        if not self.conf.get("callsign"):
+            self.log("Indiquez votre indicatif (Réglages).")
+        if self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
+            self.after(800, self.toggle_rx)
+
+    # ---------------------------------------------------- fonctions pour radiodlg
+    def log_exc(self, where, e):
+        self.log("%s : %s" % (where, e))
+
+    def _translate_ui(self, root=None):
+        pass
+
+    def rig_presets(self):
+        p = self.conf.get("rig_presets")
+        return p if isinstance(p, dict) else {}
+
+    def save_rig_preset(self, name, cfg):
+        p = dict(self.rig_presets())
+        p[name] = {"radio": dict(cfg), "out_dev": self.v_out.get(), "in_dev": self.v_in.get(),
+                   "level": float(self.v_lvl.get())}
+        self.conf["rig_presets"] = p
+        self.conf["rig_preset"] = name
+        self.save_conf()
+        self.log("Préréglage enregistré : %s" % name)
+
+    def delete_rig_preset(self, name):
+        p = dict(self.rig_presets())
+        p.pop(name, None)
+        self.conf["rig_presets"] = p
+        if self.conf.get("rig_preset") == name:
+            self.conf["rig_preset"] = ""
+        self.save_conf()
+
+    def use_rig_preset(self, name):
+        p = self.rig_presets().get(name) or {}
+        self.conf["rig_preset"] = name
+        if p.get("out_dev"):
+            self.v_out.set(p["out_dev"])
+        if p.get("in_dev") and p["in_dev"] != self.v_in.get():
+            self.v_in.set(p["in_dev"])
+            self._restart_rx()
+        if p.get("level"):
+            try:
+                self.v_lvl.set(float(p["level"]))
+            except (TypeError, ValueError):
+                pass
+        self.log("Préréglage : %s" % name)
+        self.save_conf()
+
+    def set_radio(self, cfg):
+        old = self.radio_cfg
+        self.radio_cfg = dict(cfg)
+        self.conf["radio"] = self.radio_cfg
+        self.save_conf()
+        self.log("Poste radio : " + radio.describe(self.radio_cfg))
+        if radio.cat_signature(old) != radio.cat_signature(cfg):
+            self._rig_close()
+        self._update_pills()
+
+    @contextlib.contextmanager
+    def rig_hold(self):
+        with self.rig_lock:
+            self._rig_close()
+            yield
+
+    def _rig_open(self):
+        with self.rig_lock:
+            cfg = self.radio_cfg
+            if self.rig is not None and getattr(self.rig, "_sig", None) == radio.cat_signature(cfg):
+                return self.rig
+            self._rig_close()
+            if radio.rig_entry(cfg["rig"])["kind"] == "none":
+                return None
+            r = radio.make_rig(cfg)
+            r._sig = radio.cat_signature(cfg)
+            self.rig = r
+            return r
+
+    def _rig_close(self):
+        with self.rig_lock:
+            if self.rig is not None:
+                try:
+                    self.rig.close()
+                except Exception:
+                    pass
+                self.rig = None
+
+    def radio_dialog(self):
+        w = self._radio_win
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        self._style_ttk()
+        self._radio_win = radiodlg.RadioDialog(self)
+        self._hide_widget(self._radio_win, "S-mètre")     # pas de S-mètre dans TxPix
+
+    def _hide_widget(self, root, text):
+        for w in root.winfo_children():
+            try:
+                if text in str(w.cget("text")):
+                    w.grid_remove() if w.winfo_manager() == "grid" else w.pack_forget()
+                    continue
+            except tk.TclError:
+                pass
+            self._hide_widget(w, text)
+
+    def _style_ttk(self):
+        """La fenêtre « Poste radio » (ttk) prend les couleurs du thème."""
+        dark = ctk.get_appearance_mode() == "Dark"
+        i = 1 if dark else 0
+        bg, card_, fg, muted, acc, border = C_BG[i], C_CARD[i], C_TEXT[i], C_MUTED[i], C_ACCENT[i], C_BORDER[i]
+        field = "#0f1216" if dark else "#ffffff"
+        if self.look_name != look.TXPIX:
+            field = C_PIC[i]
+        st = ttk.Style(self)
+        try:
+            st.theme_use("clam")
+        except tk.TclError:
+            pass
+        fam = LOOK["family"] or "Segoe UI"
+        font = (fam, 10 + LOOK["delta"], "bold") if LOOK["bold"] else (fam, 10 + LOOK["delta"])
+        st.configure(".", background=bg, foreground=fg, fieldbackground=field, bordercolor=border,
+                     lightcolor=bg, darkcolor=bg, troughcolor=card_, font=font, focuscolor=acc,
+                     selectbackground=acc, selectforeground="#ffffff", insertcolor=fg)
+        st.configure("TLabelframe", background=bg, bordercolor=border)
+        st.configure("TLabelframe.Label", background=bg, foreground=acc, font=(fam, 10 + LOOK["delta"], "bold"))
+        st.configure("TButton", background=card_, foreground=fg, bordercolor=border, padding=(10, 4))
+        st.map("TButton", background=[("active", acc)], foreground=[("active", "#ffffff")])
+        st.map("TCombobox", fieldbackground=[("readonly", field)], foreground=[("readonly", fg)],
+               background=[("readonly", card_)])
+        st.map("TCheckbutton", background=[("active", bg)], foreground=[("disabled", muted)])
+        st.map("TRadiobutton", background=[("active", bg)], foreground=[("disabled", muted)])
+        st.configure("TEntry", fieldbackground=field, foreground=fg)
+        st.configure("TSpinbox", fieldbackground=field, foreground=fg, arrowcolor=fg)
+        st.configure("TNotebook", background=bg, bordercolor=border)
+        st.configure("TNotebook.Tab", background=card_, foreground=muted, padding=(12, 4))
+        st.map("TNotebook.Tab", background=[("selected", bg)], foreground=[("selected", fg)])
+        st.configure("Horizontal.TProgressbar", background=acc, troughcolor=card_)
+        st.map("TLabel", background=[("disabled", bg)], foreground=[("disabled", muted)])
+        self.option_add("*Button.background", card_)
+        self.option_add("*Button.foreground", fg)
+        self.option_add("*Button.activeBackground", acc)
+        self.option_add("*Button.activeForeground", "#ffffff")
+        self.option_add("*Button.relief", "flat")
+        self.option_add("*Toplevel.background", bg)
+        self.option_add("*TCombobox*Listbox.background", field)
+        self.option_add("*TCombobox*Listbox.foreground", fg)
+        self.option_add("*TCombobox*Listbox.selectBackground", acc)
+        self.option_add("*Listbox.background", field)
+        self.option_add("*Listbox.foreground", fg)
+        self.option_add("*Text.background", field)
+        self.option_add("*Text.foreground", fg)
+        self.option_add("*Label.background", bg)
+        self.option_add("*Label.foreground", fg)
+        self.option_add("*Frame.background", bg)
+        self.option_add("*Checkbutton.background", bg)
+        self.option_add("*Checkbutton.foreground", fg)
+        self.option_add("*Radiobutton.background", bg)
+        self.option_add("*Radiobutton.foreground", fg)
+
+    # ---------------------------------------------------------- construction
+    def _build(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)       # 0.33 : rangée 1 = bandeau de mise à jour
+        # --- barre du haut
+        top = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=0, height=44)
+        top.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self._imgs["logo"] = ctk.CTkImage(draw_logo(56, C_ACCENT[0]), draw_logo(56, C_ACCENT[1]), size=(28, 28))
+        ctk.CTkLabel(top, text="  TxPix", image=self._imgs["logo"], compound="left",
+                     font=ctk.CTkFont(size=20, weight="bold"),
+                     text_color=C_ACCENT).pack(side="left", padx=(14, 8), pady=6)
+        self.lb_call = ctk.CTkLabel(top, text="", font=ctk.CTkFont(size=14), text_color=C_MUTED)
+        self.lb_call.pack(side="left", padx=6)
+        # --- afficheur de fréquence (comme un transceiver)
+        self.fbox = ctk.CTkFrame(top, fg_color=C_BG, corner_radius=10, border_width=2, border_color=C_TX)
+        self.fbox.pack(side="left", padx=(14, 8), pady=4)
+        self.lb_freq = ctk.CTkLabel(self.fbox, text="", font=ctk.CTkFont(family="Consolas", size=24, weight="bold"),
+                                    text_color=C_FREQ, height=30)
+        self.lb_freq.pack(side="left", padx=(12, 4), pady=4)     # 0.23 : ne pas couvrir le liseré
+        self.lb_mhz = ctk.CTkLabel(self.fbox, text="MHz", font=ctk.CTkFont(size=12), text_color=C_FREQ, height=30)
+        self.lb_mhz.pack(side="left", padx=(0, 6), pady=4)
+        self.lb_mode = ctk.CTkLabel(self.fbox, text="", font=ctk.CTkFont(size=11), text_color=C_TEXT,
+                                    fg_color=C_CARD2, corner_radius=6, height=20, width=10)
+        self.lb_mode.pack(side="left", padx=(0, 6), pady=4)
+        # 0.30 : « DATA auto » (comme HFImage) : LSB -> LSB-DATA pour émettre, puis retour en LSB
+        self.btn_dauto = ctk.CTkButton(self.fbox, text="DATA auto", width=64, height=20, corner_radius=6,
+                                       font=ctk.CTkFont(size=10, weight="bold"), command=self._data_auto_toggle)
+        self.btn_dauto.pack(side="left", padx=(0, 10), pady=4)
+        self._data_auto_paint()
+        sigf = ctk.CTkFrame(top, fg_color="transparent")
+        sigf.pack(side="left", padx=4)
+        ctk.CTkLabel(sigf, text="Signal TxPix", font=ctk.CTkFont(size=10), text_color=C_MUTED,
+                     height=12).pack(anchor="w")
+        self.lb_sigf = ctk.CTkLabel(sigf, text="", font=ctk.CTkFont(family="Consolas", size=14),
+                                    text_color=C_OK, height=18)
+        self.lb_sigf.pack(anchor="w")
+        for w in (self.fbox, self.lb_freq, self.lb_mhz, self.lb_mode):
+            w.bind("<Button-1>", lambda e: self.freq_menu(self.fbox))
+            w.configure(cursor="hand2")
+        self.rig_mode = None
+        self.pill_srv = Pill(top)
+        self.pill_srv.pack(side="right", padx=(6, 16))
+        self.pill_rig = Pill(top)
+        self.pill_rig.pack(side="right", padx=6)
+        self.pill_rx = Pill(top)
+        self.pill_rx.pack(side="right", padx=6)
+        # 0.28 : dédicace à W3WVG (comme l'hommage à VK4AES dans HFImage)
+        self._imgs["us"] = ctk.CTkImage(draw_us_flag(), draw_us_flag(), size=(22, 12))
+        ded = ctk.CTkLabel(top, text=" Dédié à W3WVG", image=self._imgs["us"], compound="left",
+                           text_color=C_MUTED, font=ctk.CTkFont(size=11), cursor="hand2")
+        ded.pack(side="right", padx=(6, 10))
+        ded.bind("<Button-1>", lambda e: self.dedication())
+
+        # --- séparateurs réglables à la souris (comme HFImage), positions gardées
+        pw = dict(sashwidth=7, sashrelief="flat", bd=0, opaqueresize=True, sashcursor="sb_h_double_arrow")
+        self.pmain = tk.PanedWindow(self, orient="horizontal", **pw)
+        self.pmain.grid(row=2, column=0, columnspan=3, sticky="nsew", padx=(8, 8), pady=(4, 2))
+        # --- colonne de gauche : RX, boutons, puis cascade ↕ stations
+        left = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
+        self.pmain.add(left, minsize=300, width=LAYOUT0["main"], stretch="never")
+        self._left_rx(left)
+        self._left_tx(left)
+        pw["sashcursor"] = "sb_v_double_arrow"
+        self.pleft = tk.PanedWindow(left, orient="vertical", **pw)
+        self.pleft.pack(fill="both", expand=True)
+        wfp = ctk.CTkFrame(self.pleft, fg_color=C_BG, corner_radius=0)
+        self.pleft.add(wfp, minsize=110, stretch="always")
+        self._left_wf(wfp)
+        stp = ctk.CTkFrame(self.pleft, fg_color=C_BG, corner_radius=0)
+        self.pleft.add(stp, minsize=110, height=LAYOUT0["stations"], stretch="never")
+        self._left_stations(stp)
+        self._style_panes()
+
+        # --- à droite : grande image et onglets
+        right = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
+        self.pmain.add(right, minsize=520, stretch="always")
+        self.tabs = ctk.CTkTabview(right, fg_color=C_CARD, corner_radius=14, border_width=1,
+                                   border_color=C_BORDER, segmented_button_selected_color=C_ACCENT,
+                                   command=self._tab_changed)
+        self.tabs.pack(fill="both", expand=True, padx=(4, 0), pady=(0, 2))
+        for t in ("RX", "TX", "30 dernières RX", "30 dernières TX", "Messages", "Log",
+                  "Simulation", "Réglages", "Journal"):
+            self.tabs.add(t)
+        self.rx_pic, self.rx_line = self._picture_tab(self.tabs.tab("RX"), "En attente d'une image…")
+        self.rx_pic.bind("<Double-Button-1>", lambda e: self.open_current())
+        self.rx_pic.menu_cb = self._rx_menu
+        self.tx_pic, self.tx_line = self._picture_tab(self.tabs.tab("TX"), "Cliquez ici pour ouvrir une image")
+        # un clic (sans glisser) sur une partie vide de l'image TX ouvre le choix de l'image ;
+        # sur un logo, une image incrustée ou une bulle : édition à la souris (comme HFImage)
+        self.tx_pic.bind("<ButtonPress-1>", lambda e: setattr(self, "_cmp_press", (e.x, e.y)), add="+")
+        self.tx_pic.bind("<ButtonRelease-1>", self._cmp_click, add="+")
+        self.edit = EditBridge(self)
+        self.tx_editor = txedit.TxEditor(self.edit, self.tx_pic)
+        self.grid_rx = self._grid_tab(self.tabs.tab("30 dernières RX"), RX_DIR)
+        self.grid_tx = self._grid_tab(self.tabs.tab("30 dernières TX"), TX_DIR)
+        self._page_sim(self.tabs.tab("Simulation")).pack(fill="both", expand=True)
+        self._page_settings(self.tabs.tab("Réglages")).pack(fill="both", expand=True)
+        self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
+                                     fg_color=C_CARD2, text_color=C_TEXT)
+        self.msgbox.pack(fill="both", expand=True, padx=6, pady=6)
+        lt = self.tabs.tab("Log")
+        lh = ctk.CTkFrame(lt, fg_color="transparent")
+        lh.pack(fill="x", padx=6)
+        ctk.CTkLabel(lh, text="Date       Heure Indicatif Type     S/N  Fréquence  Détail",
+                     font=ctk.CTkFont(family="Consolas", size=12), text_color=C_MUTED).pack(side="left")
+        ctk.CTkButton(lh, text="Exporter (CSV)…", width=130, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.export_log).pack(side="right")
+        self.logst = ctk.CTkTextbox(lt, font=ctk.CTkFont(family="Consolas", size=12), fg_color=C_CARD2,
+                                    text_color=C_TEXT)
+        self.logst.pack(fill="both", expand=True, padx=6, pady=6)
+        self.logbox = ctk.CTkTextbox(self.tabs.tab("Journal"), font=ctk.CTkFont(family="Consolas", size=12),
+                                     fg_color=C_CARD2, text_color=C_TEXT)
+        self.logbox.pack(fill="both", expand=True, padx=6, pady=6)
+        self.status = ctk.CTkLabel(self, text="Prêt.", text_color=C_MUTED, anchor="w",
+                                   font=ctk.CTkFont(size=12))
+        self.status.grid(row=3, column=0, columnspan=3, sticky="ew", padx=18, pady=(0, 4))
+
+    def _left_rx(self, parent):
+        """Réception, aux proportions d'HFImage : S-mètre gradué, RX, S/N, tableau TX/RX, grande vignette."""
+        c = card(parent, "Réception  (RX)", C_OK)
+        c.pack(fill="x", pady=(0, 4))
+        c.header.pack_configure(padx=8, pady=(6, 0))
+        self.sw_rx = ctk.CTkSwitch(c.header, text="Écoute", command=self._switch_rx, width=36,
+                                   switch_width=30, switch_height=14, progress_color=C_OK,
+                                   font=ctk.CTkFont(size=11))
+        self.sw_rx.pack(side="right")
+        small = ctk.CTkFont(size=10)
+        bold = ctk.CTkFont(size=10, weight="bold")
+        g = ctk.CTkFrame(c, fg_color="transparent")
+        g.pack(fill="x", padx=8)
+        g.grid_columnconfigure(1, weight=1)
+        self.bar = {}
+        ctk.CTkLabel(g, text="S-mètre", text_color=C_MUTED, font=small, width=40, anchor="w", height=26).grid(
+            row=0, column=0, sticky="sw")
+        self.smeter = _SMeter(g, self)
+        self.smeter.grid(row=0, column=1, sticky="ew", padx=4)
+        sval = ctk.CTkLabel(g, text="—", font=ctk.CTkFont(size=12, weight="bold"), text_color=C_TEXT,
+                            width=52, anchor="e", height=26)
+        sval.grid(row=0, column=2, sticky="se")
+        self.bar["sm"] = (self.smeter, sval)
+        for r, (key, lbl, color) in enumerate((("lvl", "RX", C_OK), ("snr", "SNR", C_WARN)), start=1):
+            ctk.CTkLabel(g, text=lbl, text_color=C_MUTED, font=small, width=40, anchor="w", height=15).grid(
+                row=r, column=0, sticky="w")
+            pb = ctk.CTkProgressBar(g, height=6, progress_color=color, fg_color=C_CARD2)
+            pb.set(0)
+            pb.grid(row=r, column=1, sticky="ew", padx=4, pady=1)
+            val = ctk.CTkLabel(g, text="—", font=bold, text_color=C_TEXT, width=52, anchor="e", height=15)
+            val.grid(row=r, column=2, sticky="e")
+            self.bar[key] = (pb, val)
+        mid = ctk.CTkFrame(c, fg_color="transparent")
+        mid.pack(fill="x", padx=8, pady=(2, 0))
+        # bloc tableau + vignette centré : même marge à gauche, au milieu et à droite
+        mid.grid_columnconfigure((0, 2, 4), weight=1, uniform="m")
+        tab = ctk.CTkFrame(mid, fg_color="transparent")
+        tab.grid(row=0, column=1)
+        ctk.CTkLabel(tab, text="TX", text_color=C_TX, font=bold, height=14).grid(row=0, column=1)
+        ctk.CTkLabel(tab, text="RX", text_color=C_OK, font=bold, height=14).grid(row=0, column=2)
+        self.cell = {}
+        rows = (("mode", "Mode"), ("bw", "Largeur"), ("rate", "Débit"), ("size", "Image"),
+                ("off", "Écart"), ("xfer", "Transfert"))
+        for r, (key, lbl) in enumerate(rows, start=1):
+            ctk.CTkLabel(tab, text=lbl, text_color=C_MUTED, font=small, anchor="w", height=14, width=46).grid(
+                row=r, column=0, sticky="w")
+            for col, side in ((1, "tx"), (2, "rx")):
+                lab = ctk.CTkLabel(tab, text="—", font=small, text_color=C_TEXT, width=50, height=14)
+                lab.grid(row=r, column=col)
+                self.cell[(side, key)] = lab
+        for side in ("tx", "rx"):
+            self.cell[(side, "mode")].configure(text="GMSK")
+            self.cell[(side, "bw")].configure(text="%.0f Hz" % (1.04 * modem.BAUD))
+            self.cell[(side, "rate")].configure(text="%d b/s" % modem.BAUD)
+        th = ctk.CTkFrame(mid, fg_color="transparent")
+        th.grid(row=0, column=3)
+        self.thumb = ctk.CTkLabel(th, text="", fg_color=C_PIC, corner_radius=6, width=THB_W, height=THB_H)
+        self.thumb.pack()
+        self.thumb.bind("<Button-1>", lambda e: self.tabs.set("RX"))
+        self.lb_from = ctk.CTkLabel(th, text="—", font=ctk.CTkFont(size=11, weight="bold"),
+                                    text_color=C_TEXT, height=15)
+        self.lb_from.pack()
+        leds = ctk.CTkFrame(c, fg_color="transparent")
+        leds.pack(padx=8, pady=(2, 0))
+        self.led = {}
+        for key, lbl in (("signal", "Signal"), ("sync", "Sync"), ("trame", "Trame"),
+                         ("dl", "Téléch."), ("image", "Image")):
+            dot = ctk.CTkFrame(leds, width=8, height=8, corner_radius=4, fg_color=C_OFF)
+            dot.pack(side="left", padx=(0, 2))
+            ctk.CTkLabel(leds, text=lbl, font=small, text_color=C_TEXT, height=14).pack(side="left", padx=(0, 6))
+            self.led[key] = dot
+        self.led_until = {}
+        self.lb_rxmeta = ctk.CTkLabel(c, text=" ", text_color=C_MUTED, font=small, anchor="center", height=13)
+        self.lb_rxmeta.pack(fill="x", padx=8)
+        self.btn_ok = ctk.CTkButton(c, text="✓  Envoyer Rx OK", height=20, corner_radius=5, fg_color=C_CARD2,
+                                    hover_color=C_OK, text_color=C_MUTED, text_color_disabled=C_MUTED,
+                                    state="disabled", command=self.send_rxok, font=small)
+        self.btn_ok.pack(fill="x", padx=8, pady=(1, 6))
+
+    def _left_wf(self, parent):
+        """Grande cascade, avec la courbe du spectre au-dessus ; elle suit la taille de sa fenêtre."""
+        c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=14, border_width=1, border_color=C_BORDER)
+        c.pack(fill="both", expand=True, pady=(0, 2))
+        self.wf = tk.Canvas(c, width=320, height=WF_TOP + 120, bg="#02061a", highlightthickness=0,
+                            cursor="crosshair")
+        self.wf.pack(fill="both", expand=True, padx=5, pady=5)
+        self.wf.bind("<Button-1>", self._wf_click)
+        self.wf.bind("<Configure>", lambda e: self._draw_wf())
+        self.spec = None
+
+    def _left_stations(self, parent):
+        """Stations entendues | Rx OK, séparés par une barre réglable à la souris (comme HFImage)."""
+        c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=14, border_width=1, border_color=C_BORDER)
+        c.pack(fill="both", expand=True, pady=(2, 0))
+        self.plists = tk.PanedWindow(c, orient="horizontal", sashwidth=6, sashrelief="flat", bd=0,
+                                     opaqueresize=True, sashcursor="sb_h_double_arrow")
+        self.plists.pack(fill="both", expand=True, padx=5, pady=(5, 0))
+        bold = ctk.CTkFont(size=11, weight="bold")
+        sp = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
+        self.plists.add(sp, minsize=80, stretch="always", width=190)
+        self.lb_st = ctk.CTkLabel(sp, text="Stations (0)", font=bold, text_color=C_TEXT, anchor="w", height=18)
+        self.lb_st.pack(fill="x", padx=3)
+        self.st_list = ctk.CTkScrollableFrame(sp, fg_color=C_CARD2, corner_radius=6, height=120, width=80)
+        self.st_list.pack(fill="both", expand=True)
+        op = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
+        self.plists.add(op, minsize=80, stretch="always", width=125)
+        oh = ctk.CTkFrame(op, fg_color="transparent")
+        oh.pack(fill="x")
+        ctk.CTkButton(oh, text="Carte", width=44, height=16, corner_radius=4, fg_color=C_CARD2,
+                      hover_color=C_BORDER, text_color=C_TEXT, font=ctk.CTkFont(size=10),
+                      command=self.open_map).pack(side="left", padx=(2, 0))
+        self.lb_okn = ctk.CTkLabel(oh, text="Rx OK (0)", font=bold, text_color=C_OK, anchor="e", height=18)
+        self.lb_okn.pack(side="right", padx=3)
+        self.ok_list = ctk.CTkScrollableFrame(op, fg_color=C_CARD2, corner_radius=6, height=120, width=60)
+        self.ok_list.pack(fill="both", expand=True)
+        ctk.CTkLabel(c, text="* en émission · IMG image · TXT message · OK Rx OK",
+                     text_color=C_MUTED, font=ctk.CTkFont(size=9), height=13).pack(anchor="w", padx=8, pady=(1, 4))
+        self.stations = {}            # indicatif -> dict(time, snr, dial, path, kind)
+        self._st_sig = None
+
+    # ------------------------------------------------------- panneau d'état
+    def flash(self, key, color, seconds):
+        """Allume un voyant pendant `seconds` (None : jusqu'à nouvel ordre)."""
+        self.led_until[key] = (color, time.time() + seconds if seconds else 1e18)
+
+    def led_off(self, key):
+        self.led_until.pop(key, None)
+
+    @staticmethod
+    def _fmt_hz(hz):
+        hz = int(round(hz))
+        return "%d.%03d.%03d" % (hz // 1000000, (hz // 1000) % 1000, hz % 1000)
+
+    def _update_freq(self):
+        f = self.rig_freq
+        live = bool(f)
+        if not live:
+            try:
+                f = int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
+            except ValueError:
+                f = None
+        tx = self.tx_busy
+        col = C_TX if tx else (C_FREQ if live else C_MUTED)
+        txt = self._fmt_hz(f) if f else "—.———.———"
+        if (txt, col, tx, self.rig_mode) != getattr(self, "_fdisp", None):
+            self._fdisp = (txt, col, tx, self.rig_mode)
+            self.lb_freq.configure(text=txt, text_color=col)
+            self.lb_mhz.configure(text="MHz  TX" if tx else "MHz", text_color=col)
+            self.fbox.configure(border_color=C_TX if (tx or live) else C_BORDER)
+            md = (self.rig_mode or "").upper()
+            self.lb_mode.configure(text=(" %s " % md) if md else "", fg_color=C_CARD2 if md else "transparent")
+        if f:
+            fc = int(self.v_fc.get())
+            sig = f - fc if "LSB" in (self.rig_mode or "").upper() else f + fc
+            self._cfg(self.lb_sigf, text="%s MHz" % self._fmt_hz(sig))
+        else:
+            self._cfg(self.lb_sigf, text="—")
+
+    def _update_status(self):
+        self._update_freq()
+        now = time.time()
+        # voyant Signal : de l'énergie autour de la fréquence centrale
+        wf = self.rx_wf
+        if wf is not None and self.in_stream is not None:
+            lvl = wf.snr(float(self.v_fc.get()), 0.6)
+            if lvl is not None and lvl > -8:
+                self.flash("signal", C_OK, 0.6)
+        if self.rx_demod is not None and now - self.rx_demod.last_sync < 3:
+            self.flash("sync", C_OK, 0.3)
+        for key, dot in self.led.items():
+            color, until = self.led_until.get(key, (None, 0))
+            self._cfg(dot, fg_color=color if color and now < until else C_OFF)
+        # barres (0.23 : redessinées seulement si la valeur change)
+        pb, val = self.bar["lvl"]
+        if self.in_stream is not None and self.rx_dbfs is not None:
+            self._pb(pb, (self.rx_dbfs + 80) / 80)
+            self._cfg(val, text="%.0f dBFS" % self.rx_dbfs)
+        else:
+            self._pb(pb, 0)
+            self._cfg(val, text="—")
+        pb, val = self.bar["sm"]
+        if self.rig_smeter is not None:
+            self._pb(pb, (self.rig_smeter + 54) / 6 / (9 + 60 / 6))
+            self._cfg(val, text=radio.s_text(self.rig_smeter))
+        else:
+            self._pb(pb, 0)
+            self._cfg(val, text="—")
+        pb, val = self.bar["snr"]
+        if self.last_snr is not None:
+            self._pb(pb, (self.last_snr + 20) / 50)
+            self._cfg(val, text="%+.0f dB" % self.last_snr)
+
+    def _cfg(self, w, **kw):
+        """configure() seulement si quelque chose change (CustomTkinter redessine à chaque appel)."""
+        cache = self.__dict__.setdefault("_wcache", {})
+        key = id(w)
+        old = cache.get(key, {})
+        diff = {k: v for k, v in kw.items() if old.get(k, object()) != v}
+        if diff:
+            w.configure(**diff)
+            cache[key] = dict(old, **diff)
+
+    def _pb(self, pb, v):
+        v = round(min(1.0, max(0.0, v)), 2)
+        cache = self.__dict__.setdefault("_wcache", {})
+        if cache.get(("pb", id(pb))) != v:
+            cache[("pb", id(pb))] = v
+            pb.set(v)
+
+    def _set_thumb(self, img):
+        ci = ctk.CTkImage(img, img, size=fit(img, THB_W, THB_H))
+        self._imgs["thumb"] = ci
+        self.thumb.configure(image=ci)
+
+    def _left_tx(self, parent):
+        c = card(parent)
+        c.pack(fill="x", pady=(0, 4))
+        r = ctk.CTkFrame(c, fg_color="transparent")
+        r.pack(fill="x", padx=8, pady=(6, 2))
+        self.lb_file = ctk.CTkLabel(r, text="aucune image", text_color=C_MUTED,
+                                    font=ctk.CTkFont(size=10), anchor="w", height=18)
+        self.lb_file.pack(side="left", fill="x", expand=True)
+        self.v_size = ctk.StringVar(value=self.conf.get("size", "1280 px"))
+        ctk.CTkOptionMenu(r, values=SIZES, variable=self.v_size, width=84, height=20, corner_radius=5,
+                          font=ctk.CTkFont(size=10), dropdown_font=ctk.CTkFont(size=11),
+                          command=lambda v: self._update_preview()).pack(side="right")
+        self.v_qual = ctk.StringVar(value=str(self.conf.get("quality", 80)))
+        self.v_rep = ctk.StringVar(value="%d×" % int(self.conf.get("repeats", 1)))
+        self.v_txtinc = tk.BooleanVar(value=bool(self.conf.get("txt_inclus", False)))
+        self.v_waitfree = tk.BooleanVar(value=bool(self.conf.get("wait_free", True)))
+        # 0.24 : comme HFImage : image du correspondant, logo, bulles de texte
+        r3 = ctk.CTkFrame(c, fg_color="transparent")
+        r3.pack(fill="x", padx=8, pady=(0, 3))
+        small = ctk.CTkFont(size=10)
+        self.v_pipon = tk.BooleanVar(value=bool(self.conf.get("pip_on")))
+        self.v_logoon = tk.BooleanVar(value=bool(self.conf.get("logo_on")))
+        ck = dict(checkbox_width=13, checkbox_height=13, corner_radius=3, border_width=2, font=small)
+        ctk.CTkCheckBox(r3, text=lang.i18n.tr_short("Image du correspondant"), variable=self.v_pipon,
+                        command=self._pip_toggle,
+                        width=10, **ck).pack(side="left")
+        ctk.CTkButton(r3, text="…", width=22, height=18, corner_radius=4, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, font=small,
+                      command=lambda: self.deco.pip_dialog(RX_DIR)).pack(side="left", padx=(3, 0))
+        ctk.CTkCheckBox(r3, text="Logo", variable=self.v_logoon, command=self._logo_toggle,
+                        width=10, **ck).pack(side="left", padx=(8, 0))
+        ctk.CTkButton(r3, text="💬 Bulles…", width=62, height=18, corner_radius=4, fg_color=C_CARD2,
+                      text_color=C_TEXT, hover_color=C_BORDER, font=small,
+                      command=self.deco.bubble_dialog).pack(side="right")
+        grid = ctk.CTkFrame(c, fg_color="transparent")
+        grid.pack(fill="x", padx=6)
+        grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="b")
+        self.btn = {}
+        spec = [("tx", "ÉMISSION", self.send), ("accord", "Accord", self.tune),
+                ("id", "ID", self.send_cwid), ("texte", "Envoi Texte", self.text_dialog),
+                ("wave", "WAVE", self.wave_dialog), ("ecoute", "Écoute", self.toggle_rx),
+                ("txtinc", "Txt inclus", self.toggle_txtinc), ("log", "Log Station", lambda: self.tabs.set("Log")),
+                ("qsl", "IMG/QSL", self.qsl_dialog), ("image", "Image…", self.choose_image),
+                ("reglages", "Réglages", lambda: self.tabs.set("Réglages")),
+                ("dossier", "Dossier", lambda: self._open_path(RX_DIR))]
+        for i, (key, text, cmd) in enumerate(spec):
+            b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=68, height=20, corner_radius=5, command=cmd,
+                              font=ctk.CTkFont(size=10, weight="bold"), border_spacing=0)
+            b.grid(row=i // 4, column=i % 4, padx=1, pady=1, sticky="ew")
+            self.btn[key] = b
+        self.btn_tx = self.btn["tx"]
+        self._style_buttons()
+        r = ctk.CTkFrame(c, fg_color="transparent")
+        r.pack(fill="x", padx=8, pady=(4, 1))
+        ctk.CTkCheckBox(r, text="Attendre fréquence libre", variable=self.v_waitfree, checkbox_width=14,
+                        checkbox_height=14, corner_radius=3, border_width=2, font=ctk.CTkFont(size=10),
+                        command=self.save_conf).pack(side="left")
+        ctk.CTkButton(r, text="■", width=24, height=20, corner_radius=5, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, font=ctk.CTkFont(size=10), command=self.stop_tx).pack(side="right")
+        # 0.25 : roue crantée : les fonctions plus rares, sans charger la colonne
+        self.btn_gear = ctk.CTkButton(r, text="⚙", width=24, height=20, corner_radius=5, fg_color=C_CARD2,
+                                      text_color=C_TEXT, hover_color=C_BORDER, font=ctk.CTkFont(size=12),
+                                      command=self.gear_menu)
+        self.btn_gear.pack(side="right", padx=(4, 0))
+        self.v_dial = ctk.StringVar(value=self.conf.get("dial", "7,058"))
+        self.btn_freq = ctk.CTkButton(r, text="", width=86, height=20, corner_radius=5, fg_color=C_CARD2,
+                                      text_color=C_TEXT, hover_color=C_BORDER, font=ctk.CTkFont(size=10),
+                                      command=self.freq_menu)
+        self.btn_freq.pack(side="right", padx=4)
+        self._freq_label()
+        self.tx_bar = ctk.CTkProgressBar(c, height=5, progress_color=C_TX)
+        self.tx_bar.set(0)
+        self.tx_bar.pack(fill="x", padx=8, pady=(3, 6))
+
+    def _style_buttons(self):
+        """Couleurs de la grille : ÉMISSION en rouge, boutons allumés en couleur d'accent."""
+        on = {"ecoute": self.in_stream is not None, "txtinc": bool(self.v_txtinc.get()),
+              "wave": getattr(self, "rec_wav", None) is not None}
+        for key, b in self.btn.items():
+            if key == "tx":
+                b.configure(fg_color=C_TX, hover_color=C_TX_H, text_color="#ffffff")
+            elif on.get(key):
+                b.configure(fg_color=C_ACCENT, hover_color=C_ACCENT_H, text_color=C_ON_ACCENT,
+                            text={"ecoute": "Écoute ON"}.get(key, b.cget("text")))
+            else:
+                b.configure(fg_color=C_CARD2, hover_color=C_BORDER, text_color=C_TEXT,
+                            text={"ecoute": "Écoute OFF"}.get(key, b.cget("text")))
+        if self.conf.get("btn_3d"):
+            self._shape_buttons(self.btn.values())
+
+    def _picture_tab(self, tab, text):
+        # 0.29 : afficheur d'HFImage (GIF animés joués, zoom à la molette, édition à la souris en TX)
+        fr = ctk.CTkFrame(tab, fg_color=C_PIC, corner_radius=10)
+        fr.pack(fill="both", expand=True, padx=6, pady=(6, 4))
+        pic = imageview.ImageView(fr, placeholder=text, width=PIC_W, height=PIC_H, bg=self._pic_bg())
+        pic.pack(fill="both", expand=True, padx=8, pady=8)
+        pic.default_text = text
+        line = ctk.CTkLabel(tab, text=" ", anchor="w", font=ctk.CTkFont(size=13), text_color=C_TEXT,
+                            fg_color=C_CARD2, corner_radius=8, height=30)
+        line.pack(fill="x", padx=6, pady=(0, 6))
+        return pic, line
+
+    def _grid_tab(self, tab, folder):
+        top = ctk.CTkFrame(tab, fg_color="transparent")
+        top.pack(fill="x", padx=6)
+        ctk.CTkButton(top, text="Ouvrir le dossier", width=130, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=lambda: self._open_path(folder)).pack(side="right")
+        g = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        g.pack(fill="both", expand=True, padx=2, pady=4)
+        g.folder = folder
+        return g
+
+    def _fill_grid(self, g):
+        for w in g.winfo_children():
+            w.destroy()
+        files = self._list_images(g.folder)[:30]
+        if not files:
+            ctk.CTkLabel(g, text="Aucune image pour l'instant.", text_color=C_MUTED).grid(row=0, column=0, pady=30)
+        cols = 4
+        for i, path in enumerate(files):
+            cell = ctk.CTkFrame(g, fg_color=C_CARD2, corner_radius=10)
+            cell.grid(row=i // cols, column=i % cols, padx=6, pady=6)
+            try:
+                im = Image.open(path)
+                im.draft("RGB", (336, 252))
+                im = im.convert("RGB")
+                ci = ctk.CTkImage(im, im, size=fit(im, THUMB_W, THUMB_H))
+            except Exception:
+                ci = None
+            bt = ctk.CTkButton(cell, text="", image=ci, width=THUMB_W + 4, height=THUMB_H + 4, fg_color="transparent",
+                               hover_color=C_BORDER,
+                               command=lambda q=path, f=g.folder: self._open_from_grid(q, f))
+            bt.pack(padx=4, pady=(4, 0))
+            if g.folder == RX_DIR:                # 0.24 : comme la galerie d'HFImage
+                bt.bind("<Button-3>", lambda e, q=path: self._grid_menu(e, q))
+            ctk.CTkLabel(cell, text="%s  ·  %s" % (os.path.basename(path).split("_")[0], time.strftime(
+                "%d/%m %H:%M", time.localtime(os.path.getmtime(path)))), text_color=C_MUTED,
+                font=ctk.CTkFont(size=11)).pack(pady=(0, 4))
+
+    def _grid_menu(self, ev, path):
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Répondre avec cette image", command=lambda: self.deco.set_pip(path))
+        m.add_command(label="Ajouter cette image à mon image TX", command=lambda: self.deco.set_pip(path, add=True))
+        m.add_separator()
+        m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, RX_DIR))
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def _open_from_grid(self, path, folder):
+        if folder == RX_DIR:
+            self._show_file(path)
+            self.tabs.set("RX")
+        else:
+            self._open_path(path)
+
+    @staticmethod
+    def _list_images(folder):
+        try:
+            files = [os.path.join(folder, f) for f in os.listdir(folder)
+                     if f.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"))]
+        except OSError:
+            return []
+        return sorted(files, key=os.path.getmtime, reverse=True)
+
+    def _tab_changed(self):
+        t = self.tabs.get()
+        if t == "30 dernières RX":
+            self._fill_grid(self.grid_rx)
+        elif t == "30 dernières TX":
+            self._fill_grid(self.grid_tx)
+
+    # ------------------------------------------------------ stations entendues
+    def _add_station(self, call, snr, path=None, kind="IMG"):
+        st = self.stations.get(call, {})
+        st.update(time=time.time(), snr=snr, dial=self._dial_text(), kind=kind)
+        if path:
+            st["path"] = path
+        self.stations[call] = st
+        self._fill_stations()
+
+    def _fill_stations(self, force=True):
+        """Liste des stations. 0.23 : les lignes existantes sont gardées et seulement modifiées."""
+        now = time.time()
+        items = sorted(self.stations.items(), key=lambda kv: -kv[1]["time"])[:60]
+        sig = tuple((c, st.get("kind"), st.get("dial"), now - st["time"] < 30, st.get("path")) for c, st in items)
+        dial = self._dial_text()
+        self._cfg(self.lb_st, text="Stations (%d)  ·  %s" % (len(self.stations), dial))
+        if sig == self._st_sig:                      # rien n'a changé
+            return
+        self._st_sig = sig
+        rows = self.__dict__.setdefault("_st_rows", [])
+        colors = {"IMG": C_ACCENT, "TXT": C_WARN, "OK": C_OK}
+        for i, (call, st) in enumerate(items):
+            if i >= len(rows):
+                row = ctk.CTkButton(self.st_list, height=17, corner_radius=4, fg_color="transparent",
+                                    hover_color=C_BORDER, anchor="w", text="",
+                                    font=ctk.CTkFont(family="Consolas", size=11))
+                row.pack(fill="x")
+                rows.append(row)
+            live = now - st["time"] < 30
+            kind = st.get("kind") or ""
+            p = st.get("path")
+            self._cfg(rows[i], text_color=colors.get(kind, C_TEXT) if kind else C_TEXT,
+                      text="• %-8s %6s %-3s%s" % (call[:8], st.get("dial") or "", kind, "*" if live else ""))
+            rows[i].configure(command=(lambda p=p: (self._show_file(p), self.tabs.set("RX"))) if p else None)
+        while len(rows) > len(items):
+            r = rows.pop()
+            self.__dict__.get("_wcache", {}).pop(id(r), None)
+            r.destroy()
+
+    def _fill_rxok(self):
+        for w in self.ok_list.winfo_children():
+            w.destroy()
+        for ok in self.rxok[:40]:
+            ctk.CTkLabel(self.ok_list, height=17, text_color=C_OK, anchor="w",
+                         font=ctk.CTkFont(family="Consolas", size=11),
+                         text="%-7s %+d" % (ok["call"][:7], ok["snr"])).pack(fill="x")
+        self.lb_okn.configure(text="Rx OK (%d)" % len(self.rxok))
+
+    def _dial_text(self):
+        f = getattr(self, "rig_freq", None)
+        if f:
+            return ("%.3f" % (f / 1e6)).replace(".", ",")
+        return self.v_dial.get()
+
+    # ------------------------------------------------------------ fréquence
+    def _dial_chosen(self, v, qsy=True):
+        v = (v or "").strip().replace(".", ",")
+        try:
+            hz = int(round(float(v.replace(",", ".")) * 1e6))
+        except ValueError:
+            return
+        vals = list(self.conf.get("dials") or DIALS)
+        if v not in vals:
+            vals.append(v)
+            vals.sort(key=lambda x: float(x.replace(",", ".")))
+            self.conf["dials"] = vals
+        self.v_dial.set(v)
+        self._freq_label()
+        self.conf["dial"] = v
+        self.save_conf()
+        if not qsy or radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
+            return
+
+        def run():
+            try:
+                with self.rig_lock:
+                    r = self._rig_open()
+                    if r is not None:
+                        r.set_freq(hz)
+                self.ui(self.log, "QSY : %s MHz" % v)
+            except Exception as e:
+                self.ui(self.log, "QSY impossible : %s" % e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _rig_poll(self):
+        """Lit la fréquence du poste toutes les 2 s (si une liaison CAT est réglée)."""
+        while True:
+            time.sleep(2)
+            if radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
+                self.rig_freq = self.rig_mode = None
+                continue
+            if self.tx_busy:                      # on garde la dernière fréquence lue
+                continue
+            try:
+                with self.rig_lock:
+                    r = self._rig_open()
+                    f = r.freq() if r is not None else None
+                    try:
+                        md = r.mode() if r is not None else None
+                    except Exception:
+                        md = None
+                    sm = None
+                    if r is not None and not self.tx_busy:
+                        try:
+                            sm = r.smeter()
+                        except Exception:
+                            sm = None
+                self.rig_freq = f
+                self.rig_mode = md
+                self.rig_smeter = sm
+                self.rig_err = None
+            except Exception as e:
+                self.rig_freq = self.rig_mode = None
+                self.rig_err = str(e)
+                time.sleep(8)
+            self.ui(self._update_pills)
+
+
+    # -------------------------------------------------------- page simulation
+    def _page_sim(self, parent):
+        p = ctk.CTkFrame(parent, fg_color="transparent")
+        g = ctk.CTkFrame(p, fg_color="transparent")
+        g.pack(fill="x", padx=18, pady=10)
+        ctk.CTkLabel(g, text="Canal", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
+        self.v_chan = ctk.StringVar(value=tr("Bon (ITU Good)"))
+        ctk.CTkOptionMenu(g, values=[tr(c) for c in channel.CHANNELS], variable=self.v_chan, width=220).grid(
+            row=0, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="SNR (dB / 2500 Hz)", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
+        self.v_snr = tk.IntVar(value=3)
+        self.lb_snr = ctk.CTkLabel(g, text="+3 dB", width=60)
+        ctk.CTkSlider(g, from_=-15, to=20, number_of_steps=35, width=260,
+                      command=lambda v: (self.v_snr.set(int(round(v))),
+                                         self.lb_snr.configure(text="%+d dB" % int(round(v))))).grid(
+            row=1, column=1, sticky="w", padx=12)
+        g.grid_slaves(row=1, column=1)[0].set(3)
+        ctk.CTkLabel(g, text="(dans 2500 Hz, comme WSJT-X)", text_color=C_MUTED,
+                     font=ctk.CTkFont(size=11)).grid(row=1, column=3, sticky="w")
+        self.lb_snr.grid(row=1, column=2)
+        ctk.CTkLabel(g, text="Décalage de fréquence", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
+        self.v_foff = tk.IntVar(value=40)
+        self.lb_foff = ctk.CTkLabel(g, text="+40 Hz", width=60)
+        sl = ctk.CTkSlider(g, from_=-180, to=180, number_of_steps=72, width=260,
+                           command=lambda v: (self.v_foff.set(int(round(v))),
+                                              self.lb_foff.configure(text="%+d Hz" % int(round(v)))))
+        sl.grid(row=2, column=1, sticky="w", padx=12)
+        sl.set(40)
+        self.lb_foff.grid(row=2, column=2)
+        bf = ctk.CTkFrame(p, fg_color="transparent")
+        bf.pack(anchor="w", padx=18, pady=8)
+        ctk.CTkButton(bf, text="∿  Simuler l'annonce", height=38, width=220, command=self.simulate).pack(side="left")
+        ctk.CTkButton(bf, text="✓  Simuler un Rx OK reçu", height=38, width=220, fg_color=C_OK,
+                      hover_color=C_OK, command=self.simulate_rxok).pack(side="left", padx=10)
+        ctk.CTkLabel(p, text="La trame d'annonce de l'image choisie (onglet TX) passe dans un canal HF simulé.\n"
+                             "Si l'image a déjà été envoyée sur le serveur, elle est téléchargée et vérifiée comme\n"
+                             "une vraie réception ; sinon elle est prise sur le PC (pas d'envoi FTP).",
+                     text_color=C_MUTED, justify="left").pack(anchor="w", padx=18, pady=6)
+        return p
+
+    # --------------------------------------------------------- page réglages
+    def _page_settings(self, parent):
+        p = ctk.CTkScrollableFrame(parent, fg_color="transparent")
+        p.grid_columnconfigure((0, 1), weight=1, uniform="s")
+
+        st = card(p, "Station", C_ACCENT)
+        st.grid(row=0, column=0, sticky="nsew", padx=(0, 7), pady=(0, 14))
+        g = ctk.CTkFrame(st, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(4, 14))
+        ctk.CTkLabel(g, text="Indicatif", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
+        self.v_call = ctk.StringVar(value=self.conf.get("callsign", ""))
+        e = ctk.CTkEntry(g, textvariable=self.v_call, width=140)
+        e.grid(row=0, column=1, sticky="w", padx=12)
+        e.bind("<FocusOut>", lambda ev: (self.save_conf(), self._update_pills()))
+        ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
+        self.v_fc = tk.IntVar(value=int(self.conf.get("fc", 1500)))
+        self.lb_fc = ctk.CTkLabel(g, text="%d Hz" % self.v_fc.get(), width=80)
+        fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=180, command=self._fc_moved)
+        fs.grid(row=1, column=1, sticky="w", padx=12)
+        fs.set(self.v_fc.get())
+        self.fc_slider = fs
+        self.lb_fc.grid(row=1, column=2)
+        ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=4, column=0, sticky="w", pady=6)
+        self.v_loc = ctk.StringVar(value=self.conf.get("locator", ""))
+        el = ctk.CTkEntry(g, textvariable=self.v_loc, width=100)
+        el.grid(row=4, column=1, sticky="w", padx=12)
+        el.bind("<FocusOut>", lambda ev: self.save_conf())
+        ctk.CTkLabel(g, text="Contraste de la cascade", text_color=C_MUTED).grid(row=6, column=0, sticky="w", pady=6)
+        wfc = ["Faible", "Normal", "Fort"]
+        self.v_wfc = ctk.StringVar(value=tr(self.conf.get("wf_contrast", "Normal")))
+        ctk.CTkSegmentedButton(g, values=[tr(x) for x in wfc], variable=self.v_wfc,
+                               command=lambda v: (self.conf.update(wf_contrast=lang.back(v, wfc)), self.save_conf(),
+                                                  self._draw_wf())).grid(row=6, column=1, sticky="w", padx=12)
+        ctk.CTkButton(g, text="Disposition d'origine", width=160, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.reset_layout).grid(row=7, column=1, sticky="w",
+                                                                           padx=12, pady=6)
+        self.v_mtr = tk.BooleanVar(value=bool(self.conf.get("msg_translate", True)))
+        ctk.CTkSwitch(g, text="Traduire les messages reçus", variable=self.v_mtr,
+                      command=lambda: (self.conf.update(msg_translate=bool(self.v_mtr.get())), self.save_conf())
+                      ).grid(row=8, column=1, sticky="w", padx=12, pady=(0, 6))
+        ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=5, column=0, sticky="w", pady=6)
+        ctk.CTkSegmentedButton(g, values=["1×", "2×", "3×"], variable=self.v_rep,
+                               command=lambda v: self._update_preview()).grid(row=5, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Qualité JPEG", text_color=C_MUTED).grid(row=3, column=0, sticky="w", pady=6)
+        ctk.CTkOptionMenu(g, values=QUALITIES, variable=self.v_qual, width=80,
+                          command=lambda v: self._update_preview()).grid(row=3, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Sombre / clair", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
+        self.v_app = ctk.StringVar(value=tr(self.conf.get("appearance", "Sombre")))
+        sb = ctk.CTkSegmentedButton(g, values=[tr("Sombre"), tr("Clair")], variable=self.v_app,
+                                    command=lambda v: self._appearance(lang.back(v, ("Sombre", "Clair"))))
+        sb.grid(row=2, column=1, sticky="w", padx=12)
+        if self.look_name != look.TXPIX:
+            sb.configure(state="disabled")         # l'ambiance choisie décide (Réglages → Apparence)
+
+        au = card(p, "Carte son", C_ACCENT)
+        au.grid(row=0, column=1, sticky="nsew", padx=(7, 0), pady=(0, 14))
+        g = ctk.CTkFrame(au, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(4, 14))
+        outs, ins = (self._devices(True), self._devices(False)) if sd else ([], [])
+        ctk.CTkLabel(g, text="Sortie vers le poste", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
+        self.v_out = ctk.StringVar(value=self._pick_dev(outs, self.conf.get("out_dev"), True))
+        ctk.CTkOptionMenu(g, values=outs or ["(aucune)"], variable=self.v_out, width=300,
+                          dynamic_resizing=False, command=lambda v: self.save_conf()).grid(
+            row=0, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Entrée depuis le poste", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
+        self.v_in = ctk.StringVar(value=self._pick_dev(ins, self.conf.get("in_dev"), False))
+        ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
+                          dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx())).grid(
+            row=1, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Niveau d'émission", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
+        self.v_lvl = tk.DoubleVar(value=float(self.conf.get("level", 0.3)))
+        ctk.CTkSlider(g, from_=0.02, to=0.9, variable=self.v_lvl, width=300,
+                      command=lambda v: self.save_conf()).grid(row=2, column=1, sticky="w", padx=12)
+        self.v_auto = tk.BooleanVar(value=bool(self.conf.get("auto_rx", True)))
+        ctk.CTkSwitch(g, text="Écoute automatique au lancement", variable=self.v_auto,
+                      command=self.save_conf).grid(row=3, column=1, sticky="w", padx=12, pady=6)
+        self.v_autook = tk.BooleanVar(value=bool(self.conf.get("auto_rxok", False)))
+        ctk.CTkSwitch(g, text="Envoyer le Rx OK automatiquement", variable=self.v_autook,
+                      command=self.save_conf).grid(row=4, column=1, sticky="w", padx=12, pady=(6, 0))
+        ctk.CTkLabel(g, text="émission sans opérateur : vérifiez que c'est autorisé chez vous",
+                     text_color=C_WARN, font=ctk.CTkFont(size=11)).grid(row=5, column=1, sticky="w", padx=12)
+
+        rg = card(p, "Poste radio (CAT / PTT)", C_ACCENT)
+        rg.grid(row=1, column=0, sticky="nsew", padx=(0, 7))
+        self.lb_radio = ctk.CTkLabel(rg, text="", text_color=C_MUTED, justify="left", wraplength=420)
+        self.lb_radio.pack(anchor="w", padx=14, pady=4)
+        ctk.CTkButton(rg, text="Régler le poste radio…", command=self.radio_dialog).pack(
+            anchor="w", padx=14, pady=(4, 14))
+
+        sv = card(p, "Serveur hybride (FTP)", C_ACCENT)
+        sv.grid(row=1, column=1, sticky="nsew", padx=(7, 0))
+        self.lb_srv = ctk.CTkLabel(sv, text="", text_color=C_MUTED, justify="left", wraplength=420)
+        self.lb_srv.pack(anchor="w", padx=14, pady=4)
+        ctk.CTkButton(sv, text="Régler le serveur…", command=self.server_dialog).pack(
+            anchor="w", padx=14, pady=(4, 14))
+
+        self._look_card(p).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+
+        wb = card(p, "Site web / Digi-Sites", C_ACCENT)
+        wb.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.lb_web = ctk.CTkLabel(wb, text="", text_color=C_MUTED, justify="left", wraplength=860)
+        self.lb_web.pack(anchor="w", padx=14, pady=4)
+        ctk.CTkButton(wb, text="Site web / Digi-Sites…", command=self.web_dialog).pack(
+            anchor="w", padx=14, pady=(4, 14))
+        self._web_label()
+
+        dd = card(p, "Dossier de TxPix et mises à jour", C_ACCENT)
+        dd.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        g = ctk.CTkFrame(dd, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(4, 0))
+        ctk.CTkLabel(g, text="Dossier", text_color=C_MUTED).grid(row=0, column=0, sticky="w")
+        self.lb_datadir = ctk.CTkLabel(g, text=DATA_DIR, anchor="w")
+        self.lb_datadir.grid(row=0, column=1, sticky="w", padx=12)
+        bf = ctk.CTkFrame(g, fg_color="transparent")
+        bf.grid(row=1, column=1, sticky="w", padx=12, pady=(2, 6))
+        ctk.CTkButton(bf, text="Ouvrir", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=lambda: self._open_path(DATA_DIR)).pack(side="left")
+        ctk.CTkButton(bf, text="Changer…", width=110, command=self.change_data_dir).pack(side="left", padx=8)
+        ctk.CTkLabel(g, text="images reçues et envoyées, journal des stations, fichiers WAV",
+                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=2, column=1, sticky="w", padx=12)
+        self.v_updchk = tk.BooleanVar(value=bool(self.conf.get("update_check", True)))
+        ctk.CTkSwitch(g, text="Rechercher les mises à jour au lancement", variable=self.v_updchk,
+                      command=lambda: (self.conf.update(update_check=bool(self.v_updchk.get())), self.save_conf())
+                      ).grid(row=3, column=1, sticky="w", padx=12, pady=(10, 4))
+        ctk.CTkButton(g, text="Rechercher maintenant", width=180, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=lambda: self.check_update(quiet=False)).grid(
+            row=4, column=1, sticky="w", padx=12, pady=(2, 14))
+
+        ab = card(p, "À propos", C_ACCENT)
+        ab.grid(row=5, column=0, columnspan=2, sticky="ew", pady=14)
+        ctk.CTkLabel(ab, text="TxPix F4GOP  v%s  ·  licence GNU GPL v3  ·  f4gop.denis@gmail.com\n"
+                              "Écrit par F4GOP avec l'aide d'une intelligence artificielle (Claude, Anthropic).\n"
+                              "Poste radio et envoi FTP : modules d'HFImage F4GOP." % VERSION,
+                     text_color=C_MUTED, justify="left").pack(anchor="w", padx=14, pady=(4, 14))
+        return p
+
+    # ------------------------------------------- apparence (police, ambiance), comme HFImage
+    def _look_card(self, p):
+        lk = card(p, "Apparence", C_ACCENT)
+        g = ctk.CTkFrame(lk, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(4, 12))
+        lab = lambda r, t: ctk.CTkLabel(g, text=t, text_color=C_MUTED).grid(row=r, column=0, sticky="w", pady=4)
+        c = self.conf
+        lab(0, "Police")
+        f0 = c.get("font_family") or look.FONTS[0]
+        self.v_font = ctk.StringVar(value=f0 if f0 in look.FONTS else look.FONTS[0])
+        ctk.CTkOptionMenu(g, values=look.FONTS, variable=self.v_font, width=170,
+                          command=lambda v: self._look_changed(font_family=v)).grid(row=0, column=1, sticky="w",
+                                                                                     padx=12)
+        r0 = ctk.CTkFrame(g, fg_color="transparent")
+        r0.grid(row=0, column=2, sticky="w")
+        ctk.CTkLabel(r0, text="Taille", text_color=C_MUTED).pack(side="left", padx=(0, 6))
+        self.v_fsize = ctk.StringVar(value=str(c.get("font_size") or look.BASE_SIZE))
+        ctk.CTkOptionMenu(r0, values=look.SIZES, variable=self.v_fsize, width=64,
+                          command=lambda v: self._look_changed(font_size=v)).pack(side="left")
+        self.v_fbold = tk.BooleanVar(value=bool(c.get("font_bold")))
+        ctk.CTkCheckBox(r0, text="Gras", variable=self.v_fbold,
+                        command=lambda: self._look_changed(font_bold=bool(self.v_fbold.get()))).pack(
+            side="left", padx=12)
+        lab(1, "Couleur du texte")
+        r1 = ctk.CTkFrame(g, fg_color="transparent")
+        r1.grid(row=1, column=1, columnspan=2, sticky="w", padx=12)
+        self.sw_text = ctk.CTkLabel(r1, text="", width=44, height=20, corner_radius=4)
+        self.sw_text.pack(side="left")
+        ctk.CTkButton(r1, text="Choisir…", width=90, command=self._pick_text_color).pack(side="left", padx=6)
+        ctk.CTkButton(r1, text="Couleur du thème", width=130,
+                      command=lambda: self._look_changed(text_color="")).pack(side="left")
+        lab(2, "Ambiance")
+        r2 = ctk.CTkFrame(g, fg_color="transparent")
+        r2.grid(row=2, column=1, columnspan=2, sticky="w", padx=12)
+        a0 = c.get("ambiance") or look.TXPIX
+        self.v_amb = ctk.StringVar(value=a0 if a0 in look.AMBIANCES else look.TXPIX)
+        ctk.CTkOptionMenu(r2, values=look.AMBIANCES, variable=self.v_amb, width=170,
+                          command=lambda v: self._look_changed(ambiance=v)).pack(side="left")
+        ctk.CTkButton(r2, text="Couleur…", width=90, command=self._pick_amb_color).pack(side="left", padx=6)
+        self.lb_season = ctk.CTkLabel(r2, text="", text_color=C_WARN)
+        self.lb_season.pack(side="left", padx=6)
+        self.v_season = tk.BooleanVar(value=bool(c.get("season_theme")))
+        self.v_round = tk.BooleanVar(value=bool(c.get("round_btn", True)))
+        self.v_btn3d = tk.BooleanVar(value=bool(c.get("btn_3d")))
+        for r, (t, var, key) in enumerate((("Thème selon la saison (Halloween, Noël)", self.v_season, "season_theme"),
+                                           ("Boutons arrondis", self.v_round, "round_btn"),
+                                           ("Boutons en relief (3D)", self.v_btn3d, "btn_3d")), start=3):
+            ctk.CTkCheckBox(g, text=t, variable=var, command=lambda k=key, v=var: self._look_check(k, v)).grid(
+                row=r, column=1, columnspan=2, sticky="w", padx=12, pady=2)
+        self.btn_apply = ctk.CTkButton(g, text="Appliquer maintenant (relance)", width=220,
+                                       command=self.restart_app)
+        self.btn_apply.grid(row=6, column=1, columnspan=2, sticky="w", padx=12, pady=(8, 0))
+        self.btn_apply.grid_remove()
+        ctk.CTkLabel(g, text="Les changements d'apparence redessinent la fenêtre : TxPix se relance "
+                             "(2 à 3 secondes, l'écoute reprend toute seule).",
+                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=7, column=1, columnspan=2,
+                                                                       sticky="w", padx=12, pady=(4, 0))
+        # 0.31 : langue de l'interface (comme HFImage)
+        lab(8, "Langue")
+        names = list(lang.LANGS.values())
+        self.v_lang = ctk.StringVar(value=lang.LANGS.get(self.conf.get("lang"), "Français"))
+        ctk.CTkOptionMenu(g, values=names, variable=self.v_lang, width=170,
+                          command=self._lang_changed).grid(row=8, column=1, sticky="w", padx=12, pady=(10, 0))
+        ctk.CTkLabel(g, text="Traductions écrites avec l'aide d'une IA : corrections bienvenues (f4gop.denis@gmail.com).",
+                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=9, column=1, columnspan=2,
+                                                                       sticky="w", padx=12, pady=(2, 0))
+        self._look_show()
+        return lk
+
+    def _lang_changed(self, name):
+        code = next((k for k, v in lang.LANGS.items() if v == name), "fr")
+        if code == self.conf.get("lang"):
+            return
+        self.conf["lang"] = code
+        self.save_conf()
+        if messagebox.askyesno("TxPix", "Appliquer la nouvelle langue maintenant ?\n\nTxPix va se relancer "
+                                        "(2 à 3 secondes).", parent=self):
+            self.restart_app()
+
+    def _look_show(self):
+        tc = self.conf.get("text_color")
+        self.sw_text.configure(fg_color=tc or "transparent", text="" if tc else "thème",
+                               text_color=C_MUTED)
+        now = look.ambiance(self.conf)
+        if self.conf.get("season_theme") and now != (self.conf.get("ambiance") or look.TXPIX):
+            self.lb_season.configure(text="en ce moment : %s (saison)" % now)
+        else:
+            self.lb_season.configure(text="")
+
+    def _look_check(self, key, var):
+        kw = {key: bool(var.get())}
+        if key == "btn_3d" and var.get() and not self.v_round.get():
+            self.v_round.set(True)                 # le relief va avec les coins arrondis
+            kw["round_btn"] = True
+        self._look_changed(**kw)
+
+    def _pick_text_color(self):
+        from tkinter import colorchooser
+        c = colorchooser.askcolor(color=self.conf.get("text_color") or C_TEXT[1], parent=self,
+                                  title="Couleur du texte")
+        if c and c[1]:
+            self._look_changed(text_color=c[1])
+
+    def _pick_amb_color(self):
+        from tkinter import colorchooser
+        c = colorchooser.askcolor(color=self.conf.get("modern_color") or look.MODERN_CUSTOM_DEFAULT, parent=self,
+                                  title="Couleur de l'ambiance")
+        if c and c[1]:
+            self.v_amb.set(look.MODERN_CUSTOM)
+            self._look_changed(modern_color=c[1], ambiance=look.MODERN_CUSTOM)
+
+    def _look_changed(self, **kw):
+        self.conf.update(kw)
+        self.save_conf()
+        self._look_show()
+        self.btn_apply.grid()
+        if getattr(self, "_look_asked", False):
+            return
+        self._look_asked = True
+        if messagebox.askyesno("TxPix", "Appliquer la nouvelle apparence maintenant ?\n\n"
+                                          "TxPix va se relancer (2 à 3 secondes) ; l'écoute reprend toute seule.\n"
+                                          "Sinon : bouton « Appliquer maintenant », ou au prochain lancement.",
+                               parent=self):
+            self.restart_app()
+
+    # ------------------------------------------------- 0.33 : dossier de travail au choix
+    def _setup_data_dir(self):
+        """Premier lancement : Documents\\TxPix ou un autre dossier au choix. Le contenu de l'ancien
+        dossier (C:\\Users\\<nom>\\TxPix, avant la 0.33) est repris. -> message pour le journal."""
+        d = self.conf.get("data_dir")
+        if d and datadir.writable(d):
+            set_data_dir(d)
+            return None
+        if d:                                     # dossier choisi devenu inaccessible (clé USB…)
+            msg = tr("Dossier de TxPix inaccessible : {0}").format(d)
+            messagebox.showwarning("TxPix", msg + "\n\n" + tr("Choisissez un autre dossier."))
+        self.withdraw()
+        new = self._ask_data_dir()
+        self.deiconify()
+        how, n = datadir.take_over(datadir.OLD_DIR, new)
+        os.makedirs(new, exist_ok=True)
+        set_data_dir(new)
+        self.conf["data_dir"] = new
+        self.save_conf()
+        if how == "moved":
+            return tr("Dossier de TxPix déplacé dans {0}").format(new)
+        if how == "copied":
+            return tr("Fichiers de {0} recopiés dans {1}").format(datadir.OLD_DIR, new)
+        return None
+
+    def _ask_data_dir(self):
+        """Petite fenêtre : Documents\\TxPix (recommandé) ou autre dossier. -> chemin choisi."""
+        dflt = datadir.default_dir()
+        if os.environ.get("TXPIX_NODIALOG"):      # autotest de la fabrication : pas de question
+            return dflt
+        w = ctk.CTkToplevel(self, fg_color=C_BG)
+        w.title("TxPix F4GOP  v%s" % VERSION)
+        w.resizable(False, False)
+        res = {"path": dflt}
+        v = tk.StringVar(value="doc")
+        other = tk.StringVar(value="")
+        ctk.CTkLabel(w, text="Bienvenue dans TxPix", font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=C_ACCENT).pack(anchor="w", padx=20, pady=(18, 4))
+        ctk.CTkLabel(w, text="Où TxPix doit-il ranger ses images, son journal des stations et ses fichiers WAV ?",
+                     justify="left").pack(anchor="w", padx=20, pady=(0, 10))
+        f = ctk.CTkFrame(w, fg_color=C_CARD, corner_radius=10)
+        f.pack(fill="x", padx=20)
+        ctk.CTkRadioButton(f, text="Dans Documents (recommandé)", variable=v, value="doc").grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(12, 0))
+        ctk.CTkLabel(f, text=dflt, text_color=C_MUTED).grid(row=1, column=0, columnspan=2, sticky="w", padx=44)
+        ctk.CTkRadioButton(f, text="Autre dossier :", variable=v, value="other").grid(
+            row=2, column=0, sticky="w", padx=14, pady=(12, 0))
+        lb = ctk.CTkLabel(f, text="", text_color=C_MUTED, width=420, anchor="w")
+        lb.grid(row=3, column=0, columnspan=2, sticky="w", padx=44, pady=(0, 12))
+
+        def browse():
+            p = filedialog.askdirectory(parent=w, initialdir=datadir.documents_dir(),
+                                        title=tr("Dossier de TxPix"))
+            if p:
+                other.set(datadir.target_for(p))
+                lb.configure(text=other.get())
+                v.set("other")
+        ctk.CTkButton(f, text="Parcourir…", width=110, command=browse).grid(row=2, column=1, sticky="e",
+                                                                           padx=14, pady=(12, 0))
+        if os.path.isdir(datadir.OLD_DIR):
+            ctk.CTkLabel(w, text=tr("Les fichiers de {0} seront repris.").format(datadir.OLD_DIR),
+                         text_color=C_MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w", padx=20, pady=(8, 0))
+        ctk.CTkLabel(w, text="(modifiable ensuite : Réglages → Dossier de TxPix)", text_color=C_MUTED,
+                     font=ctk.CTkFont(size=11)).pack(anchor="w", padx=20, pady=(4, 0))
+
+        def ok():
+            p = other.get() if v.get() == "other" and other.get() else dflt
+            if not datadir.writable(p):
+                messagebox.showerror("TxPix", tr("Impossible d'écrire dans ce dossier :") + "\n" + p, parent=w)
+                return
+            res["path"] = p
+            w.destroy()
+        ctk.CTkButton(w, text="OK", width=120, command=ok).pack(anchor="e", padx=20, pady=16)
+        w.protocol("WM_DELETE_WINDOW", ok)
+        def center():
+            w.update_idletasks()
+            sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+            w.geometry("+%d+%d" % ((sw - w.winfo_reqwidth()) // 2, (sh - w.winfo_reqheight()) // 3))
+        center()
+        w.after(300, center)                      # CTkToplevel règle sa taille un peu après
+        w.lift()
+        w.after(200, lambda: (w.lift(), w.focus_force()))
+        try:
+            w.grab_set()
+        except tk.TclError:
+            pass
+        self.wait_window(w)
+        return res["path"]
+
+    @staticmethod
+    def data_dir():
+        return DATA_DIR
+
+    def change_data_dir(self):
+        """Réglages → Changer… : les fichiers sont recopiés dans le nouveau dossier, puis TxPix se relance."""
+        p = filedialog.askdirectory(parent=self, initialdir=os.path.dirname(DATA_DIR) or HOME,
+                                    title=tr("Dossier de TxPix"))
+        if not p:
+            return
+        new = datadir.target_for(p)
+        if datadir.same(new, DATA_DIR):
+            return
+        if datadir.inside(new, DATA_DIR):
+            messagebox.showerror("TxPix", tr("Choisissez un dossier en dehors de l'actuel."))
+            return
+        if not datadir.writable(new):
+            messagebox.showerror("TxPix", tr("Impossible d'écrire dans ce dossier :") + "\n" + new)
+            return
+        if not messagebox.askyesno("TxPix", tr("Nouveau dossier de TxPix :") + "\n" + new + "\n\n"
+                                   + tr("Les fichiers actuels y seront recopiés (l'ancien dossier est gardé), "
+                                        "puis TxPix se relancera.")):
+            return
+        try:
+            n = datadir.copy_merge(DATA_DIR, new) if os.path.isdir(DATA_DIR) else 0
+        except Exception as e:
+            messagebox.showerror("TxPix", tr("Copie impossible :") + "\n%s" % e)
+            return
+        self.conf["data_dir"] = new
+        self.save_conf()
+        self.log(tr("Fichiers de {0} recopiés dans {1}").format(DATA_DIR, new) + " (%d)" % n)
+        self.restart_app()
+
+    # ------------------------------------------------- 0.33 : mise à jour automatique (comme HFImage)
+    def check_update(self, quiet=True):
+        if getattr(self, "_upd_busy", False):
+            return
+        self._upd_busy = True
+        if not quiet:
+            self.set_status("Recherche d'une mise à jour…")
+
+        def run():
+            try:
+                info = updater.check()
+                err = None
+            except Exception as e:
+                info, err = None, str(e)
+            self.ui(self._update_result, info, err, quiet)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _update_result(self, info, err, quiet):
+        self._upd_busy = False
+        if err:
+            if not quiet:
+                messagebox.showinfo("TxPix", tr("Recherche de mise à jour impossible :") + "\n" + err)
+            return
+        if not updater.newer(info["version"], VERSION):
+            if not quiet:
+                messagebox.showinfo("TxPix", tr("TxPix est à jour (version {0}).").format(VERSION))
+            return
+        if quiet and self.conf.get("update_skip") == info["version"]:
+            return
+        self._show_banner(info)
+
+    def _show_banner(self, info):
+        b = getattr(self, "banner", None)
+        if b is not None:
+            b.destroy()
+        self.upd_info = info
+        b = self.banner = ctk.CTkFrame(self, fg_color=C_TX, corner_radius=8)
+        b.grid(row=1, column=0, columnspan=3, sticky="ew", padx=8, pady=(6, 0))
+        self.lb_banner = ctk.CTkLabel(b, text=tr("Nouvelle version de TxPix : {0} (vous avez la {1})").format(
+            info["version"], VERSION), text_color="white", font=ctk.CTkFont(size=13, weight="bold"))
+        self.lb_banner.pack(side="left", padx=12, pady=6)
+        ctk.CTkButton(b, text="✕", width=28, height=26, fg_color="transparent", hover_color=C_TX_H,
+                      text_color="white", command=self._close_banner).pack(side="right", padx=(0, 6))
+        ctk.CTkButton(b, text="Plus tard", width=90, height=26, fg_color="transparent", hover_color=C_TX_H,
+                      text_color="white", border_width=1, border_color="white",
+                      command=lambda: (self.conf.update(update_skip=info["version"]), self.save_conf(),
+                                       self._close_banner())).pack(side="right", padx=4)
+        ctk.CTkButton(b, text="Nouveautés", width=100, height=26, fg_color="transparent", hover_color=C_TX_H,
+                      text_color="white", border_width=1, border_color="white",
+                      command=self._show_notes).pack(side="right", padx=4)
+        self.btn_upd = ctk.CTkButton(b, text="⬇  Mettre à jour", width=140, height=26, fg_color="white",
+                                     text_color=C_TX, hover_color="#e8e8e8",
+                                     font=ctk.CTkFont(weight="bold"), command=self._do_update)
+        self.btn_upd.pack(side="right", padx=4)
+        self.log(tr("Nouvelle version de TxPix : {0} (vous avez la {1})").format(info["version"], VERSION))
+
+    def _close_banner(self):
+        b = getattr(self, "banner", None)
+        if b is not None:
+            b.destroy()
+            self.banner = None
+
+    def _show_notes(self):
+        info = getattr(self, "upd_info", None) or {}
+        w = ctk.CTkToplevel(self, fg_color=C_BG)
+        w.title("TxPix %s" % info.get("version", ""))
+        w.geometry("620x440")
+        t = ctk.CTkTextbox(w, wrap="word")
+        t.pack(fill="both", expand=True, padx=12, pady=12)
+        t.insert("1.0", info.get("notes") or info.get("page") or "")
+        t.configure(state="disabled")
+        ctk.CTkButton(w, text="Page GitHub", command=lambda: webbrowser.open(info.get("page") or updater.PAGE_URL)
+                      ).pack(side="left", padx=12, pady=(0, 12))
+        ctk.CTkButton(w, text="Fermer", fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=w.destroy).pack(side="right", padx=12, pady=(0, 12))
+        w.after(150, w.lift)
+
+    def _do_update(self):
+        info = getattr(self, "upd_info", None)
+        if not info:
+            return
+        if not updater.frozen():                  # lancé depuis les sources Python
+            webbrowser.open(info.get("page") or updater.PAGE_URL)
+            return
+        if not info.get("url"):
+            messagebox.showinfo("TxPix", tr("Le programme de cette version n'est pas encore prêt sur GitHub : "
+                                            "réessayez dans quelques minutes."))
+            return
+        if not updater.can_write_app():
+            if messagebox.askyesno("TxPix", tr("TxPix est dans un dossier protégé : il ne peut pas se remplacer "
+                                               "lui-même.") + "\n\n" + tr("Ouvrir la page de téléchargement ?")):
+                webbrowser.open(info.get("page") or updater.PAGE_URL)
+            return
+        if self.tx_busy:
+            messagebox.showinfo("TxPix", tr("Attendez la fin de l'émission."))
+            return
+        self.btn_upd.configure(state="disabled")
+
+        def prog(f):
+            self.ui(self.lb_banner.configure, text=tr("Téléchargement de TxPix {0} : {1} %").format(
+                info["version"], int(f * 100)))
+
+        def run():
+            try:
+                folder = updater.download(info, prog)
+                self.ui(self._install_update, folder)
+            except Exception as e:
+                self.ui(self._update_failed, str(e))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _update_failed(self, err):
+        self.btn_upd.configure(state="normal")
+        self.lb_banner.configure(text=tr("Mise à jour impossible"))
+        self.log(tr("Mise à jour impossible") + " : " + err)
+        messagebox.showerror("TxPix", tr("Mise à jour impossible") + " :\n" + err)
+
+    def _install_update(self, folder):
+        self.lb_banner.configure(text=tr("Installation… TxPix va se relancer."))
+        self.log(tr("Installation… TxPix va se relancer."))
+        self.update_idletasks()
+        try:
+            updater.install(folder)
+        except Exception as e:
+            self._update_failed(str(e))
+            return
+        self.on_close(destroy=False)
+        self.destroy()
+
+    def restart_app(self):
+        """Relance TxPix pour redessiner la fenêtre (attend la fin d'une émission en cours)."""
+        if self.tx_busy:
+            if not getattr(self, "_restart_wait", False):
+                self._restart_wait = True
+                self.log("Apparence : relance dès la fin de l'émission.")
+            self.after(1000, self.restart_app)
+            return
+        if getattr(sys, "frozen", False):
+            args = [sys.executable] + sys.argv[1:]
+        else:
+            args = [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")   # nouvel .exe : nouveau dossier temporaire
+        self.log("Apparence : relance de TxPix…")
+        self.on_close(destroy=False)
+        try:
+            subprocess.Popen(args, env=env, cwd=os.getcwd(), close_fds=True)
+        except Exception as e:
+            messagebox.showerror("TxPix", "Relance impossible : %s\nRelancez TxPix à la main." % e)
+        self.destroy()
+
+    def _shape_buttons(self, root):
+        """Boutons arrondis ou carrés, en relief (liseré clair) ou plats."""
+        rnd, d3 = bool(self.conf.get("round_btn", True)), bool(self.conf.get("btn_3d"))
+        if rnd and not d3:
+            return
+        items = root if isinstance(root, (list, tuple, type({}.values()))) else None
+        todo = list(items) if items is not None else [root]
+        while todo:
+            w = todo.pop()
+            if items is None:
+                try:
+                    todo.extend(w.winfo_children())
+                except tk.TclError:
+                    pass
+            if not isinstance(w, ctk.CTkButton):
+                continue
+            kw = {}
+            if not rnd:
+                kw["corner_radius"] = 0
+            if d3:
+                fc = w.cget("fg_color")
+                fc = fc if isinstance(fc, (list, tuple)) else (fc, fc)
+                if "transparent" not in fc:
+                    kw.update(border_width=1, border_color=tuple(look.shade(x, 0.45) for x in fc))
+            try:
+                w.configure(**kw)
+            except (tk.TclError, ValueError):
+                pass
+
+    # --------------------------------------------------------- apparence
+    def _appearance(self, v):
+        ctk.set_appearance_mode("dark" if v == "Sombre" else "light")
+        for view in (self.rx_pic, self.tx_pic):
+            view.configure(bg=self._pic_bg())
+        self.after(50, self.smeter.draw)
+        self._style_panes()
+        self._style_ttk()
+        self.save_conf()
+        self._update_preview()
+        if self.current:
+            self._show_file(self.current)
+        else:
+            self._set_pic(self.rx_pic, None, "En attente d'une image…")
+
+    def _update_pills(self):
+        if hasattr(self, "btn"):
+            self._style_buttons()
+        call = self.callsign()
+        self.lb_call.configure(text=call or "indicatif ?")
+        if self.in_stream is not None:
+            self.pill_rx.set("Écoute %d Hz" % self.v_fc.get(), C_OK)
+        else:
+            self.pill_rx.set("Écoute arrêtée", C_OFF)
+        e = radio.rig_entry(self.radio_cfg["rig"])
+        ptt = self.radio_cfg.get("ptt", "VOX")
+        if e["kind"] == "none":
+            self.pill_rig.set("Pas de CAT · PTT %s" % ptt, C_OFF)
+        elif self.rig_err:
+            self.pill_rig.set("Poste : pas de réponse", C_WARN)
+        else:
+            name = getattr(self.rig, "model", "") or radio.rig_label(self.radio_cfg["rig"])
+            self.pill_rig.set(name, C_ACCENT)
+        h = self.conf["hyb"]
+        ok = bool(h.get("host") and h.get("url"))
+        self.pill_srv.set("Serveur %s" % (h.get("host") if ok else "non réglé"), C_OK if ok else C_WARN)
+        if hasattr(self, "lb_radio"):
+            self.lb_radio.configure(text=radio.describe(self.radio_cfg))
+            self.lb_srv.configure(text=("%s  →  %s" % (h.get("host"), self.hyb_cfg()["url"]))
+                                  if ok else "Pas encore réglé : nécessaire pour envoyer des images.")
+
+    # ------------------------------------------------------------- aides
+    def _devices(self, out):
+        res = []
+        try:
+            for i, d in enumerate(sd.query_devices()):
+                n = d["max_output_channels"] if out else d["max_input_channels"]
+                if n > 0:
+                    api = sd.query_hostapis(d["hostapi"])["name"]
+                    res.append("%d : %s  [%s]" % (i, d["name"], api))
+        except Exception:
+            pass
+        return res
+
+    def _pick_dev(self, lst, saved, out):
+        if saved:
+            name = saved.split(":", 1)[-1].strip()
+            for s in lst:
+                if s.split(":", 1)[-1].strip() == name:
+                    return s
+        try:
+            idx = sd.default.device[1 if out else 0]
+            for s in lst:
+                if int(s.split(":")[0]) == idx:
+                    return s
+        except Exception:
+            pass
+        return lst[0] if lst else ""
+
+    @staticmethod
+    def _dev_index(label):
+        try:
+            return int(label.split(":")[0]) if label else None
+        except ValueError:
+            return None
+
+    def baud(self):
+        return modem.BAUD
+
+    def callsign(self):
+        return "".join(c for c in self.v_call.get().upper() if c.isalnum() or c == "/")
+
+    def repeats(self):
+        try:
+            return max(1, int(self.v_rep.get().rstrip("×")))
+        except ValueError:
+            return 1
+
+    def _restart_rx(self):
+        if self.in_stream is not None:
+            self.toggle_rx()
+            self.toggle_rx()
+
+    def _fc_moved(self, v):
+        f = int(round(v / 50) * 50)
+        if f != self.v_fc.get():
+            self.v_fc.set(f)
+            self.lb_fc.configure(text="%d Hz" % f)
+            if hasattr(self, "_fc_job"):
+                self.after_cancel(self._fc_job)
+            self._fc_job = self.after(500, lambda: (self.save_conf(), self._restart_rx(), self._update_pills()))
+
+    def _wf_click(self, ev):
+        f = int(round(ev.x / max(1, self.wf.winfo_width() - 1) * WF_FMAX / 10) * 10)
+        f = max(800, min(2200, f))
+        self.v_fc.set(f)
+        self.lb_fc.configure(text="%d Hz" % f)
+        self.fc_slider.set(f)
+        self.set_status("Fréquence centrale : %d Hz" % f)
+        self.save_conf()
+        self._restart_rx()
+        self._update_pills()
+
+    def log(self, txt):
+        self.logbox.insert("end", time.strftime("%H:%M:%S  ") + tr(txt) + "\n")
+        self.logbox.see("end")
+
+    def set_status(self, txt):
+        self.status.configure(text=tr(txt))
+
+    def _pic_bg(self):
+        return C_PIC[1] if ctk.get_appearance_mode() == "Dark" else C_PIC[0]
+
+    def _set_pic(self, view, img, text=""):
+        """Grande image (onglets RX / TX) : image fixe, ou None pour le texte d'attente."""
+        if img is None:
+            view.placeholder = text or getattr(view, "default_text", "")
+        view.set_image(img)
+
+    def _set_anim(self, view, src):
+        """GIF animé (octets ou chemin) joué en boucle ; image fixe si ce n'est pas un GIF animé."""
+        try:
+            frames, durs = imgfmt.gif_frames(src)
+        except Exception:
+            frames, durs = [], []
+        if len(frames) > 1:
+            view.set_animation(frames, durs)
+            return True
+        return False
+
+    @staticmethod
+    def _open_path(p):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(p)
+            elif sys.platform == "darwin":
+                os.system('open "%s"' % p)
+            else:
+                os.system('xdg-open "%s" &' % p)
+        except Exception:
+            pass
+
+    def save_conf(self):
+        c = self.conf
+        try:
+            c["callsign"] = self.callsign()
+            c["fc"] = int(self.v_fc.get())
+            c["size"] = self.v_size.get()
+            c["quality"] = int(self.v_qual.get())
+            c["repeats"] = self.repeats()
+            c["auto_rx"] = bool(self.v_auto.get())
+            c["auto_rxok"] = bool(self.v_autook.get())
+            c["out_dev"], c["in_dev"] = self.v_out.get(), self.v_in.get()
+            c["level"] = round(float(self.v_lvl.get()), 3)
+            c["appearance"] = lang.back(self.v_app.get(), ("Sombre", "Clair"))
+            c["dial"] = self.v_dial.get()
+            c["txt_inclus"] = bool(self.v_txtinc.get())
+            c["wait_free"] = bool(self.v_waitfree.get())
+            c["locator"] = self.v_loc.get().strip().upper()
+            c["locs"] = self.locs
+        except (AttributeError, tk.TclError, ValueError):
+            pass
+        try:
+            with open(CONF_PATH, "w", encoding="utf-8") as f:
+                json.dump(c, f, ensure_ascii=False, indent=1)
+        except OSError as e:
+            self.log("Réglages non enregistrés : %s" % e)
+
+    # -------------------------------------------------------- image à envoyer
+    def choose_image(self):
+        p = filedialog.askopenfilename(title="Choisir une image", filetypes=[
+            ("Images", "*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff"), ("Tous", "*.*")])
+        if p:
+            self.load_image(p)
+
+    def load_image(self, p):
+        try:
+            with open(p, "rb") as fh:
+                self.src_bytes = fh.read()
+            self.src_img = Image.open(io.BytesIO(self.src_bytes))
+            self.src_img.load()
+            self.src_path = p
+        except Exception as e:
+            messagebox.showerror("TxPix", "Image illisible : %s" % e)
+            return
+        self.deco.new_image()                     # bulles effacées, sauf « Garder les bulles »
+        self._prep_cache.clear()
+        self._update_preview()
+        self.tabs.set("TX")
+
+    # ---------------------------------------------- image du correspondant, logo, bulles (0.24)
+    # ------------------------------------------------- édition à la souris sur l'image TX (0.29)
+    def _cmp_click(self, e):
+        """Clic (sans glisser) sur une partie vide de l'image TX : choix de l'image, comme HFImage."""
+        p0 = getattr(self, "_cmp_press", None)
+        self._cmp_press = None
+        if p0 is None or abs(e.x - p0[0]) > 4 or abs(e.y - p0[1]) > 4 or self.tx_pic.zoom > 1.0:
+            return
+        if self.src_img is not None and self.edit._cmp_edit_click:
+            self.edit._cmp_edit_click = False
+            return                                    # clic sur un texte / logo : pas d'ouverture
+        if not self.tx_busy:
+            self.choose_image()
+
+    def _edit_preview(self, size):
+        """Aperçu rapide pendant un déplacement à la souris (image à la taille de l'écran)."""
+        self._tx_shown = None
+        img = ImageOps.exif_transpose(self.src_img)
+        img = img.convert("RGBA" if decodlg.trafic.has_alpha(img) else "RGB").resize(size, Image.BILINEAR)
+        if self.deco.shown() and not self._animated_src():
+            img = self.deco.compose(img)[0]
+        img = img.convert("RGB")
+        if self.v_txtinc.get():
+            img = self._overlay(img)
+        bubs = self.deco.text_bubbles()
+        return bubbles.draw(img, bubs) if bubs else img
+
+    def paste_image(self):
+        """Image copiée (navigateur, capture d'écran, fichier copié) -> image à émettre."""
+        if self.tx_busy:
+            return
+        try:
+            from PIL import ImageGrab
+            data = ImageGrab.grabclipboard()
+        except Exception as e:
+            self.log("Presse-papiers illisible : %s" % e)
+            data = None
+        if isinstance(data, list):
+            files = [f for f in data if str(f).lower().endswith(decodlg.PIP_LOCAL_TYPES)]
+            if files:
+                self.load_image(files[0])
+                return
+            data = None
+        if data is None:
+            messagebox.showinfo("TxPix", "Pas d'image dans le presse-papiers.")
+            return
+        d = os.path.join(os.path.dirname(TX_DIR), "Images collées")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, time.strftime("collee_%Y%m%d_%H%M%S.png"))
+        data.save(p, "PNG")
+        self.load_image(p)
+
+    def save_tx_image(self):
+        """Enregistre l'image TX telle qu'elle partira (logo, bulles compris)."""
+        try:
+            data, ext, img = self._prepare()
+        except Exception as e:
+            messagebox.showinfo("TxPix", str(e))
+            return
+        call = (self.callsign() or "TxPix").replace("/", "-")
+        p = filedialog.asksaveasfilename(parent=self, defaultextension="." + ext,
+                                         initialfile="%s_%s.%s" % (call, time.strftime("%Y%m%d_%H%M"), ext),
+                                         filetypes=[(ext.upper(), "*." + ext)])
+        if p:
+            with open(p, "wb") as fh:
+                fh.write(data)
+            self.log("Image enregistrée : %s" % p)
+
+    def copy_tx_image(self):
+        """Image TX dans le presse-papiers de Windows (pour la coller ailleurs)."""
+        try:
+            img = self._prepare()[2].convert("RGB")
+        except Exception as e:
+            messagebox.showinfo("TxPix", str(e))
+            return
+        if not sys.platform.startswith("win"):
+            messagebox.showinfo("TxPix", "Copie de l'image possible seulement sous Windows.")
+            return
+        import ctypes
+        from ctypes import wintypes
+        buf = io.BytesIO()
+        img.save(buf, "BMP")
+        dib = buf.getvalue()[14:]                 # sans l'en-tête de fichier BMP
+        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        k32.GlobalAlloc.restype = wintypes.HGLOBAL
+        k32.GlobalLock.restype = ctypes.c_void_p
+        h = k32.GlobalAlloc(0x0042, len(dib))
+        ptr = k32.GlobalLock(h)
+        ctypes.memmove(ptr, dib, len(dib))
+        k32.GlobalUnlock(h)
+        if u32.OpenClipboard(None):
+            u32.EmptyClipboard()
+            u32.SetClipboardData(8, h)            # CF_DIB
+            u32.CloseClipboard()
+            self.log("Image TX copiée dans le presse-papiers.")
+
+    def _pip_toggle(self):
+        self.conf["pip_on"] = bool(self.v_pipon.get())
+        self.deco.save()
+        if self.conf["pip_on"] and not any(not self.deco.mine(p) for p in self.deco.pips):
+            self.deco.pip_dialog(RX_DIR)
+        else:
+            self._update_preview()
+
+    def _logo_toggle(self):
+        self.conf["logo_on"] = bool(self.v_logoon.get())
+        self.deco.save()
+        if self.conf["logo_on"] and not any(self.deco.mine(p) for p in self.deco.pips):
+            messagebox.showinfo("TxPix", "Pas encore de logo : bouton « … » à côté de « Image du "
+                                           "correspondant », puis « Image du PC… » (un PNG à fond transparent "
+                                           "est posé comme un logo).")
+        self._update_preview()
+
+    def _animated_src(self):
+        b = self.src_bytes or b""
+        return b[:6] in (b"GIF87a", b"GIF89a") and getattr(self.src_img, "n_frames", 1) > 1
+
+    def _tx_size(self):
+        size = self.v_size.get()
+        return None if size == "Originale" else int(size.split()[0])
+
+    def tx_base(self, limit=None):
+        """Image émise sans les bulles : image + incrustations + texte inclus (réduite à la taille d'envoi)."""
+        if self.src_img is None:
+            return None
+        w = self._tx_size() or limit
+        if limit and w:
+            w = min(w, limit)
+        txt = self.conf.get("msg", "") if self.v_txtinc.get() else None
+        key = ("base", id(self.src_img), w, self.deco.key() if self.deco.shown() else "", txt)
+        c = self._prep_cache.get("base")
+        if c and c[0] == key:
+            return c[1]
+        img = ImageOps.exif_transpose(self.src_img)
+        img = img.convert("RGBA" if decodlg.trafic.has_alpha(img) else "RGB")
+        if w:
+            img.thumbnail((w, w), Image.LANCZOS)
+        if self.deco.shown():
+            img = self.deco.compose(img)[0]
+        img = img.convert("RGB")
+        if txt is not None:
+            img = self._overlay(img)
+        self._prep_cache["base"] = (key, img)
+        return img
+
+    def _prepare(self, wait=True):
+        """-> (octets, extension, image d'aperçu). Bulles animées : GIF animé (calculé en tâche de fond
+        pour l'aperçu ; wait=False : None tant qu'il n'est pas prêt)."""
+        if self.src_img is None:
+            raise RuntimeError("choisissez d'abord une image")
+        bubs = self.deco.text_bubbles()
+        plain = not self.v_txtinc.get() and not self.deco.shown() and not bubs
+        if self.v_size.get() == "Originale" and plain:
+            ext = os.path.splitext(self.src_path)[1].lower().lstrip(".") or "jpg"
+            return self.src_bytes, ("jpg" if ext == "jpeg" else ext), self.src_img
+        bj = json.dumps(bubs, sort_keys=True)
+        # 0.29 : un GIF animé part toujours animé (comme HFImage : bulles dessinées sur chaque image,
+        # réduit s'il dépasse 2 Mo ; logo et images incrustées ne sont pas posés sur un GIF animé)
+        if self._animated_src() and not bubs and len(self.src_bytes) <= decodlg.GIF_MAX_BYTES:
+            return self.src_bytes, "gif", self.src_img.convert("RGB")
+        if self._animated_src() or (bubs and bubbles.has_anim(bubs)):
+            # GIF animé (émoticônes animées, bandeau défilant, ou GIF d'origine animé)
+            key = ("gif", id(self.src_img), self._tx_size(), bj, self.deco.key(),
+                   self.conf.get("msg") if self.v_txtinc.get() else None)
+            c = self._prep_cache.get("gif")
+            if c and c[0] == key:
+                return c[1]
+            if not wait:
+                if self._gif_job != key:
+                    self._gif_job = key
+                    threading.Thread(target=self._gif_worker, args=(key,), daemon=True).start()
+                return None
+            res = self._make_gif(key)
+            self._prep_cache["gif"] = (key, res)
+            return res
+        img = self.tx_base()
+        if bubs:
+            img = bubbles.draw(img, bubs)
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=int(self.v_qual.get()), optimize=True)
+        return buf.getvalue(), "jpg", img
+
+    def _make_gif(self, key):
+        bj = key[3]
+        if self._animated_src() and not json.loads(bj):
+            data, how = imgfmt.gif_shrink(self.src_bytes, decodlg.GIF_MAX_BYTES)
+        elif self._animated_src():
+            data, how = bubbles.gif_with_bubbles(self.src_bytes, bj, decodlg.GIF_MAX_BYTES)
+        else:
+            base = self.tx_base(limit=1024)
+            data, how = bubbles.make_gif(base, bj, min(1024, base.width), decodlg.GIF_MAX_BYTES)
+        if how:
+            self.ui(self.log, "GIF animé : %s" % how)
+        im = Image.open(io.BytesIO(data))
+        im.seek(0)
+        return data, "gif", im.convert("RGB")
+
+    def _gif_worker(self, key):
+        try:
+            res = self._make_gif(key)
+        except Exception as e:
+            self.ui(self.log, "GIF animé impossible : %s" % e)
+            self._gif_job = None
+            return
+        self._prep_cache["gif"] = (key, res)
+        self._gif_job = None
+        self.ui(self._update_preview)
+
+    def _update_preview(self):
+        secs = len(modem.transmission_bits([b"\0" * modem.FRAME_BYTES[modem.BAUD]] * self.repeats(),
+                                           self.baud())) / self.baud()
+        if self.src_img is None:
+            self._tx_shown = None
+            self._set_pic(self.tx_pic, None, "Cliquez ici pour ouvrir une image")
+            self.save_conf()
+            return
+        try:
+            res = self._prepare(wait=False)
+        except Exception as e:
+            self.tx_line.configure(text="  Erreur : %s" % e)
+            return
+        if res is None:                          # GIF animé en préparation : aperçu fixe en attendant
+            img = self.src_img.convert("RGB") if self._animated_src() else \
+                bubbles.draw(self.tx_base(), self.deco.text_bubbles())
+            self._tx_shown = None
+            self._set_pic(self.tx_pic, img.convert("RGB"))
+            self.tx_line.configure(text="  Préparation du GIF animé (bulles animées)…")
+            return
+        data, ext, img = res
+        key = (id(data), len(data))
+        if getattr(self, "_tx_shown", None) != key:      # 0.29 : GIF animé joué dans l'aperçu
+            self._tx_shown = key
+            if not (ext == "gif" and self._set_anim(self.tx_pic, data)):
+                self._set_pic(self.tx_pic, img.convert("RGB"))
+        self.cell[("tx", "size")].configure(text=fmt_size(len(data)))
+        self.lb_file.configure(text=os.path.basename(self.src_path)[:40])
+        self.tx_line.configure(text="  de %s      %d × %d pixels      %s%s      annonce radio %.1f s" % (
+            self.callsign() or "?", img.width, img.height, fmt_size(len(data)),
+            "  (GIF animé)" if ext == "gif" and data[:3] == b"GIF" and data != self.src_bytes else "", secs))
+        self.save_conf()
+
+    # --------------------------------------------------------- serveur FTP
+    def hyb_cfg(self):
+        h = self.conf["hyb"]
+        d = (h.get("dir") or "").strip().strip("/")
+        url = h.get("url", "").strip()
+        if url:
+            url = url.rstrip("/") + "/"
+        hf = hfimage_dir()
+        if hf is not None and same_dir(d, hf) or (hf is None and same_dir(d, "hfimage")):
+            # même dossier qu'HFImage : sous-dossier, le ménage n'efface jamais ses images
+            d = (d + "/" if d else "") + SUBDIR
+            url = (url + SUBDIR + "/") if url else ""
+        return {"host": h.get("host", "").strip(), "port": int(h.get("port") or 21),
+                "user": h.get("user", "").strip(), "password": hybrid.unprotect(h.get("pass", "")),
+                "dir": d, "tls": bool(h.get("tls")), "url": url}
+
+    def server_dialog(self):
+        ServerDialog(self)
+
+    # ------------------------------------------------- site web / Digi-Sites (comme HFImage)
+    def _web_cfg(self):
+        c = self.hyb_cfg()                         # même serveur FTP que le mode hybride…
+        if self.conf.get("web_own"):               # …ou un serveur à part
+            try:
+                port = int(self.conf.get("web_port") or 21)
+            except (TypeError, ValueError):
+                port = 21
+            c.update(host=str(self.conf.get("web_host") or "").strip(), port=port,
+                     user=str(self.conf.get("web_user") or "").strip(),
+                     password=hybrid.unprotect(self.conf.get("web_pass") or ""),
+                     tls=bool(self.conf.get("web_tls")))
+        c.update(dir=self.conf.get("web_dir", "") or "", url=self.conf.get("web_url", ""),
+                 count=int(self.conf.get("web_count", 20) or 20), call=self.callsign() or "NOCALL")
+        return c
+
+    def _web_caption(self, call, when=None):
+        parts = [call or "?", time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(when or time.time())), "GMSK"]
+        band = audio.band_of(self.rig_freq) if self.rig_freq else ""
+        if band:
+            parts.append(band)
+        return "  ".join(parts)
+
+    def _web_blocked(self, call):
+        skip = {c.strip().upper() for c in str(self.conf.get("web_block", "")).replace(";", ",").split(",")}
+        return (call or "").upper() in skip
+
+    def _web_queue(self, kind, path, call):
+        """Mise en ligne automatique d'une image reçue (image1…) ou émise (TX1…)."""
+        if not self.conf.get("web_on") or not path or not os.path.exists(path):
+            return
+        if kind == "tx" and not self.conf.get("web_tx", True):
+            return
+        if kind == "rx" and self._web_blocked(call):
+            return
+        if not self._web_cfg()["host"]:
+            self.log("Site web : serveur FTP non réglé (Réglages → Serveur hybride, ou Site web / Digi-Sites).")
+            return
+        cap = self._web_caption(call if kind == "rx" else "émise par " + (call or "?"))
+        self.web.add(self._web_cfg(), kind, path, cap)
+
+    def _web_recent(self):
+        """Dernières images reçues et émises (de la plus récente à la plus ancienne)."""
+        out = []
+        for d, kind in ((RX_DIR, "rx"), (TX_DIR, "tx")):
+            lst = []
+            for p in self._list_images(d):
+                call = os.path.basename(p).split("_")[0]
+                if kind == "rx" and self._web_blocked(call):
+                    continue
+                if kind == "tx" and not self.conf.get("web_tx", True):
+                    break
+                lst.append((p, self._web_caption(call if kind == "rx" else "émise par " + call,
+                                                 os.path.getmtime(p))))
+            out.append(lst)
+        return out[0], out[1]
+
+    def _web_label(self):
+        if not hasattr(self, "lb_web"):
+            return
+        u = websync.page_url(self._web_cfg())
+        if self.conf.get("web_on") and u:
+            txt = ("Mise en ligne automatique : OUI%s\nAdresse à donner à Digi-Sites : %s\nPage de vos images : %s"
+                   % ("  (images émises aussi)" if self.conf.get("web_tx", True) else "",
+                      websync.digisites_url(self._web_cfg()), u))
+        else:
+            txt = "Mise en ligne automatique : non  —  chaque image reçue peut aller sur votre site (image1), comme HFImage."
+        self.lb_web.configure(text=txt)
+
+    def _rx_menu(self, ev):
+        if not self.current or not os.path.exists(self.current):
+            return
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Mettre cette image en ligne (Site web / Digi-Sites)", command=self.web_upload_shown)
+        m.add_command(label="Ouvrir l'image", command=self.open_current)
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def web_upload_shown(self):
+        """Clic droit sur l'image RX : mise en ligne de cette image (si elle a été manquée)."""
+        p = self.current
+        cfg = self._web_cfg()
+        if not cfg["host"]:
+            messagebox.showinfo("TxPix", "Serveur FTP non réglé : Réglages → Serveur hybride, ou Site web / Digi-Sites.")
+            return
+        call = os.path.basename(p).split("_")[0]
+        tx = os.path.dirname(os.path.abspath(p)) == os.path.abspath(TX_DIR)
+        self.web.add(cfg, "tx" if tx else "rx", p,
+                     self._web_caption(("émise par " + call) if tx else call, os.path.getmtime(p)))
+        self.log("Site web : image envoyée sur le serveur FTP (%s)." % os.path.basename(p))
+
+    def web_dialog(self):
+        w = getattr(self, "_web_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        self._style_ttk()
+        w = self._web_win = tk.Toplevel(self)
+        w.title("Site web / Digi-Sites")
+        w.transient(self)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        v_on = tk.BooleanVar(value=bool(self.conf.get("web_on")))
+        v_tx = tk.BooleanVar(value=bool(self.conf.get("web_tx", True)))
+        v_dir = tk.StringVar(value=self.conf.get("web_dir", ""))
+        v_url = tk.StringVar(value=self.conf.get("web_url", ""))
+        v_n = tk.StringVar(value=str(self.conf.get("web_count", 20)))
+        v_block = tk.StringVar(value=self.conf.get("web_block", ""))
+        ttk.Label(f, text="Comme HFImage et EasyPal : chaque image reçue est mise en ligne sur votre site sous le nom\n"
+                          "image1, sans extension (les précédentes glissent : image2, image3…), avec indicatif,\n"
+                          "date UTC, GMSK et bande. Digi-Sites lit image1 à la racine du site (dossier vide).\n"
+                          "Vos images émises vont dans TX1.jpg … TX5.jpg ; la page s'appelle txpix.html.",
+                  justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(f, text="Mettre en ligne les images reçues", variable=v_on).grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Checkbutton(f, text="Mettre aussi en ligne mes images émises (TX1 … TX5)", variable=v_tx).grid(
+            row=2, column=0, columnspan=2, sticky="w")
+        rows = [("Dossier sur le serveur", ttk.Entry(f, textvariable=v_dir, width=30)),
+                ("Lien public de ce dossier", ttk.Entry(f, textvariable=v_url, width=40)),
+                ("Nombre d'images reçues gardées", ttk.Combobox(f, textvariable=v_n, values=["10", "20", "30", "50"],
+                                                                width=5, state="readonly")),
+                ("Ne pas mettre en ligne (indicatifs)", ttk.Entry(f, textvariable=v_block, width=30))]
+        for i, (lab, wd) in enumerate(rows):
+            ttk.Label(f, text=lab).grid(row=3 + i, column=0, sticky="w", pady=2)
+            wd.grid(row=3 + i, column=1, sticky="w", padx=6, pady=2)
+        v_own = tk.BooleanVar(value=bool(self.conf.get("web_own")))
+        v_host = tk.StringVar(value=self.conf.get("web_host", ""))
+        v_port = tk.StringVar(value=str(self.conf.get("web_port", 21)))
+        v_user = tk.StringVar(value=self.conf.get("web_user", ""))
+        v_pass = tk.StringVar(value=hybrid.unprotect(self.conf.get("web_pass") or ""))
+        v_tls = tk.BooleanVar(value=bool(self.conf.get("web_tls")))
+        sf = ttk.LabelFrame(f, padding=6)
+        sf.configure(labelwidget=ttk.Checkbutton(sf, text="Autre serveur FTP pour le site (sinon : celui du mode "
+                                                            "hybride)", variable=v_own, command=lambda: own_ui()))
+        sf.grid(row=7, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        own_w = []
+        for i, (lab, var, wd) in enumerate((("Serveur FTP", v_host, 30), ("Port", v_port, 6),
+                                            ("Identifiant", v_user, 30), ("Mot de passe", v_pass, 30))):
+            ttk.Label(sf, text=lab).grid(row=i, column=0, sticky="w", pady=1)
+            e = ttk.Entry(sf, textvariable=var, width=wd, show="•" if var is v_pass else "")
+            e.grid(row=i, column=1, sticky="w", padx=6, pady=1)
+            own_w.append(e)
+        ck_tls = ttk.Checkbutton(sf, text="FTPS (connexion chiffrée)", variable=v_tls)
+        ck_tls.grid(row=4, column=1, sticky="w", padx=6)
+        own_w.append(ck_tls)
+
+        def own_ui():
+            for e in own_w:
+                e.state(["!disabled"] if v_own.get() else ["disabled"])
+        own_ui()
+        lb = ttk.Label(f, text="", foreground="#2fa84f", wraplength=540, justify="left")
+        lb.grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Label(f, text="Serveur FTP, identifiant et mot de passe : ceux du mode hybride (Réglages),\n"
+                          "ou ceux de « Autre serveur FTP pour le site ».\n"
+                          "Dossier vide = racine du site (comme EasyPal et HFImage).\n"
+                          "Ex. qsl.net : dossier vide, lien https://www.qsl.net/f4gop\n"
+                          "Ex. : dossier « dsstv », lien http://monsite.free.fr/dsstv",
+                  justify="left").grid(row=9, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        def store():
+            d = v_dir.get().strip()
+            if "://" in d or d.lower().startswith("www."):
+                if not v_url.get().strip():
+                    u = d if "://" in d else "https://" + d
+                    if u.rsplit("/", 1)[-1].lower().startswith(("image", "tx", "txpix", "hfimage")):
+                        u = u.rsplit("/", 1)[0]
+                    v_url.set(u)
+                d = ""
+                v_dir.set("")
+                messagebox.showinfo("TxPix", "« Dossier sur le serveur » est le dossier FTP (ex. dsstv), pas une "
+                                               "adresse web. L'adresse a été placée dans « Lien public » et le dossier "
+                                               "mis à la racine du site : vérifiez avant d'envoyer.", parent=w)
+            try:
+                port = int(v_port.get() or 21)
+            except ValueError:
+                port = 21
+            h = v_host.get().strip()
+            for pre in ("ftp://", "ftps://", "http://", "https://"):
+                if h.lower().startswith(pre):
+                    h = h[len(pre):]
+            self.conf.update(web_on=bool(v_on.get()), web_tx=bool(v_tx.get()),
+                             web_dir=d.strip("/"), web_url=v_url.get().strip(),
+                             web_count=int(v_n.get() or 20), web_block=v_block.get().strip(),
+                             web_own=bool(v_own.get()), web_host=h.strip("/"), web_port=port,
+                             web_user=v_user.get().strip(), web_pass=hybrid.protect(v_pass.get()),
+                             web_tls=bool(v_tls.get()))
+            self.save_conf()
+            self._web_label()
+            u = websync.page_url(self._web_cfg())
+            lb.configure(text=("Adresse à donner à Digi-Sites : %s\nPage de vos images : %s"
+                               % (websync.digisites_url(self._web_cfg()), u)) if u else "")
+
+        def send_page():
+            store()
+            if not v_url.get().strip():
+                messagebox.showerror("TxPix", "Renseignez le lien public du dossier (adresse web où l'on voit "
+                                                "les images).", parent=w)
+                return
+            if not self._web_cfg()["host"]:
+                messagebox.showerror("TxPix", "Réglez d'abord le serveur FTP (Réglages → Serveur hybride, ou "
+                                                "« Autre serveur FTP pour le site » ci-dessus).", parent=w)
+                return
+            rx, tx = self._web_recent()
+            self.web.resync(self._web_cfg(), rx, tx)
+            lb.configure(text="Envoi de la page en cours… (résultat dans le Journal)")
+
+        def test_site():
+            store()
+            cfg = self._web_cfg()
+            if not cfg["host"] or not cfg["url"]:
+                messagebox.showerror("TxPix", "Renseignez le serveur FTP et le lien public du dossier.", parent=w)
+                return
+            lb.configure(text="Test du serveur du site en cours…")
+
+            def run():
+                try:
+                    url, base = hybrid.test_server(cfg)
+                    msg = "Site web : serveur OK, dépôt FTP et lecture par le lien public réussis."
+                    if base.rstrip("/") != cfg["url"].rstrip("/"):
+                        msg += "\nLien public à corriger : %s" % base
+                    self.ui(self.log, msg)
+                    self.ui(messagebox.showinfo, "TxPix", msg)
+                except Exception as e:
+                    self.ui(self.log, "Test du serveur du site échoué : %s" % e)
+                    self.ui(messagebox.showerror, "TxPix", "Test du serveur du site échoué :\n%s" % e)
+            threading.Thread(target=run, daemon=True).start()
+
+        b = ttk.Frame(f)
+        b.grid(row=10, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Tester le serveur", command=test_site).pack(side="left", padx=(0, 6))
+        ttk.Button(b, text="Envoyer la page maintenant", command=send_page).pack(side="left")
+        ttk.Button(b, text="Enregistrer", command=lambda: (store(), self.log("Site web : réglages enregistrés."))
+                   ).pack(side="left", padx=6)
+        ttk.Button(b, text="Fermer", command=lambda: (store(), w.destroy())).pack(side="left")
+        store()
+
+    # --------------------------------------------------------------- émission
+    def send(self):
+        if self.tx_busy:
+            return
+        if not self.callsign():
+            messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
+            return
+        try:
+            data, ext, img = self._prepare()
+        except Exception as e:
+            messagebox.showerror("TxPix", str(e))
+            return
+        cfg = self.hyb_cfg()
+        if not cfg["host"] or not cfg["url"]:
+            messagebox.showerror("TxPix", "Réglez d'abord le serveur hybride (Réglages).")
+            return
+        self._start_tx(self._send_worker, data, ext, cfg)
+
+    def resend(self):
+        if self.tx_busy:
+            return
+        if self.last_upload is None:
+            self.log("Aucune image envoyée pour l'instant.")
+            self.set_status("Aucune image envoyée pour l'instant.")
+            return
+        self._start_tx(self._announce_worker, *self.last_upload)
+
+    def _start_tx(self, fn, *args):
+        self.tx_busy = True
+        self.stop_tx_flag.clear()
+        self.btn_tx.configure(state="disabled")
+        self.tx_bar.set(0)
+        threading.Thread(target=self._tx_thread, args=(fn, args), daemon=True).start()
+
+    def _tx_thread(self, fn, args):
+        try:
+            fn(*args)
+        except Exception as e:
+            self.ui(self.log, "ERREUR : %s" % e)
+            self.ui(self.set_status, "Erreur : %s" % e)
+        finally:
+            self.tx_busy = False
+            self.ui(self.btn_tx.configure, state="normal")
+
+    def _send_worker(self, data, ext, cfg):
+        call = self.callsign()
+        if not hframe.url_fits(cfg["url"]):
+            raise RuntimeError("lien public du dossier trop long pour la trame radio "
+                               "(%d caractères au plus) : raccourcir le dossier" % hframe.URL_MAX)
+        ext = ext if ext in hframe.EXTS else "jpg"
+        stamp = int(time.time())
+        name = hframe.file_name(call, stamp, ext)
+        self.ui(self.set_status, "Envoi de l'image sur %s…" % cfg["host"])
+        self.ui(self.log, "Hybride : dépôt de %s sur %s…" % (fmt_size(len(data)), cfg["host"]))
+        prog = lambda fr: (self.ui(self.tx_bar.set, fr),
+                           self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr)))
+        keep = int(self.conf["hyb"].get("keep", 10) or 0)
+        hybrid.upload(cfg, name, data, progress=prog, keep=keep, call=call)
+        self.ui(self.set_status, "Vérification du lien public…")
+        url, base = hybrid.verify_public(cfg, name, data)
+        self.ui(self.log, "Hybride : image en ligne et vérifiée : %s" % url)
+        self.last_upload = (base, len(data), zlib.crc32(data), stamp, ext)
+        self.sent[zlib.crc32(data)] = name
+        try:
+            os.makedirs(TX_DIR, exist_ok=True)
+            with open(os.path.join(TX_DIR, name), "wb") as fh:
+                fh.write(data)
+            self.ui(self._web_queue, "tx", os.path.join(TX_DIR, name), call)
+        except OSError:
+            pass
+        if self.stop_tx_flag.is_set():
+            return
+        self._announce_worker(*self.last_upload)
+
+    def _announce_worker(self, base, size, crc, stamp, ext):
+        self.sent.setdefault(crc, hframe.file_name(self.callsign(), stamp, ext))
+        payload = hframe.encode(self.callsign(), size, crc, base, stamp, ext, self.my_loc())
+        self._tx_frames(payload, self.repeats(), "l'annonce")
+
+    # ------------------------------------------------------- émission commune
+    def _wav48(self, path, lvl):
+        """Fichier WAV -> son mono 48 kHz (float32) au niveau d'émission."""
+        from scipy.io import wavfile
+        from scipy.signal import resample_poly
+        fs, x = wavfile.read(path)
+        x = np.asarray(x, dtype=np.float64)
+        if x.ndim > 1:
+            x = x.mean(axis=1)
+        peak = np.abs(x).max() or 1.0
+        x = x / peak
+        if fs != FS_CARD:
+            from math import gcd
+            gg = gcd(int(fs), FS_CARD)
+            x = resample_poly(x, FS_CARD // gg, int(fs) // gg)
+        return (0.9 * lvl * x).astype(np.float32)
+
+    def _wait_free(self, what):
+        """« Attendre fréquence libre » : l'émission attend que la fréquence soit libre (2 min au plus)."""
+        if not self.v_waitfree.get():
+            return True
+        t0 = time.time()
+        said = False
+        while time.time() - t0 < 120:
+            if self.stop_tx_flag.is_set():
+                return False
+            wf = self.rx_wf
+            lvl = wf.snr(float(self.v_fc.get()), 1.5) if wf is not None and self.in_stream is not None else None
+            if lvl is None or lvl < -3:
+                if said:
+                    self.ui(self.log, "Fréquence libre : départ de l'émission (%s)." % what)
+                return True
+            if not said:
+                self.ui(self.log, "Fréquence occupée : émission en attente (%s)." % what)
+                said = True
+            self.ui(self.set_status, "Fréquence occupée : %s en attente (%.0f s)…" % (what, time.time() - t0))
+            time.sleep(1.0)
+        self.ui(self.log, "Fréquence toujours occupée après 2 min : %s annulé." % what)
+        return False
+
+    def _transmit(self, sig, what, wrap_wav=True, wait=True):
+        """Passe en émission et joue `sig` (48 kHz). Ajoute begin.wav / end.wav s'ils existent."""
+        if wait and not self._wait_free(what):
+            return False
+        lvl, fc = float(self.v_lvl.get()), int(self.v_fc.get())
+        parts = []
+        if wrap_wav:
+            for name in ("begin.wav",):
+                pth = os.path.join(WAV_DIR, name)
+                if os.path.exists(pth):
+                    try:
+                        parts.append(self._wav48(pth, lvl))
+                        parts.append(np.zeros(int(0.3 * FS_CARD), np.float32))
+                    except Exception as e:
+                        self.ui(self.log, "%s illisible : %s" % (name, e))
+        parts.append(np.asarray(sig, np.float32))
+        if wrap_wav:
+            pth = os.path.join(WAV_DIR, "end.wav")
+            if os.path.exists(pth):
+                try:
+                    parts.append(np.zeros(int(0.3 * FS_CARD), np.float32))
+                    parts.append(self._wav48(pth, lvl))
+                except Exception as e:
+                    self.ui(self.log, "end.wav illisible : %s" % e)
+        sig = np.concatenate(parts)
+        method = self.radio_cfg.get("ptt", "VOX")
+        if method == "VOX":                       # 0,5 s de porteuse : le VOX bascule
+            k = int(0.5 * FS_CARD)
+            lead = (0.7 * lvl * np.sin(2 * np.pi * fc * np.arange(k) / FS_CARD)).astype(np.float32)
+            sig = np.concatenate([lead, sig])
+        rig = self._rig_open()
+        data_back = self._data_auto_on(rig)       # DATA auto : LSB -> LSB-DATA juste avant d'émettre
+        ptt = radio.Ptt(self.radio_cfg, rig)
+        dur = len(sig) / FS_CARD
+        self.rx_pause = True
+        self.ui(self.set_status, "ÉMISSION : %s (%.1f s)…" % (what, dur))
+        self.ui(self.log, "Émission : %s, %.1f s, PTT %s" % (what, dur, method))
+        try:
+            ptt.tx()
+            time.sleep(0.15)
+            sd.play(sig, FS_CARD, device=self._dev_index(self.v_out.get()))
+            self.tx_mon = sig                     # la cascade montre notre émission
+            t0 = time.time()
+            while time.time() - t0 < dur + 0.1:
+                if self.stop_tx_flag.is_set():
+                    sd.stop()
+                    self.ui(self.log, "Émission arrêtée.")
+                    break
+                self.ui(self.tx_bar.set, min(1, (time.time() - t0) / dur))
+                time.sleep(0.1)
+            sd.wait()
+            time.sleep(0.1)
+        finally:
+            err = ptt.close()
+            self.tx_mon = None
+            self.rx_hold = time.time() + 0.6      # le poste repasse en réception (AGC, relais)
+            self.rx_pause = False
+            if err:
+                self.ui(self.log, "ATTENTION : retour en réception impossible (%s) - vérifiez le poste !" % err)
+            self._data_auto_off(rig, data_back)   # retour en LSB / USB (phonie)
+        self.ui(self.set_status, "Émission terminée (%s)." % what)
+        return True
+
+    # ------------------------------------------------------------- « DATA auto » (0.30)
+    def _data_auto_toggle(self):
+        self.conf["data_policy"] = "none" if self.conf.get("data_policy") == "auto" else "auto"
+        self.save_conf()
+        self._data_auto_paint()
+        on = self.conf["data_policy"] == "auto"
+        self.log("DATA auto %s : %s" % ("allumé" if on else "éteint",
+                                        "le poste passe en DATA pour émettre, puis revient en LSB / USB" if on
+                                        else "TxPix ne touche pas au mode du poste"))
+        if on and radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
+            self.log("DATA auto : aucun poste en CAT (Poste radio…) : le mode ne peut pas être changé.")
+
+    def _data_auto_paint(self):
+        b = getattr(self, "btn_dauto", None)
+        if b is None:
+            return
+        if self.conf.get("data_policy") == "auto":
+            b.configure(fg_color=C_OK, hover_color=C_OK, text_color="#ffffff")
+        else:
+            b.configure(fg_color=C_CARD2, hover_color=C_BORDER, text_color=C_MUTED)
+
+    def _data_auto_on(self, rig):
+        """DATA auto : LSB / USB -> LSB-DATA / USB-DATA juste avant d'émettre.
+        -> bande latérale à remettre après l'émission (« LSB » / « USB »), ou None."""
+        if self.conf.get("data_policy") != "auto" or rig is None or not getattr(rig, "reads_freq", True):
+            return None
+        try:
+            with self.rig_lock:
+                m = (rig.mode() or "").upper().replace(" ", "")
+                if not m or rig.is_data(m):
+                    return None                   # déjà en DATA (ou mode inconnu) : rien à faire
+                if m not in ("LSB", "USB"):
+                    self.ui(self.log, "DATA auto : le poste est en %s, mode laissé tel quel." % m)
+                    return None
+                ok, msg = rig.set_mode("data")
+                time.sleep(0.3)
+            self.ui(self.log, "DATA auto : " + msg)
+            return m
+        except Exception as e:
+            self.ui(self.log, "DATA auto : %s" % e)
+            return None
+
+    def _data_auto_off(self, rig, side):
+        """Après l'émission : retour en LSB / USB (phonie), vérifié par le CAT."""
+        if not side or rig is None:
+            return
+        time.sleep(0.5)                           # le poste finit de repasser en réception
+        m = ""
+        for _ in range(3):
+            try:
+                with self.rig_lock:
+                    rig.set_voice(side)
+                    time.sleep(0.4)
+                    m = rig.mode() or ""
+                if m and not rig.is_data(m) and rig.is_lsb(m) == (side == "LSB"):
+                    self.ui(self.log, "DATA auto : retour en %s." % side)
+                    return
+            except Exception as e:
+                m = str(e)
+            time.sleep(0.3)
+        self.ui(self.log, "DATA auto : retour en %s non confirmé (mode lu : %s)" % (side, m or "?"))
+
+    def _tx_frames(self, payload, n, what):
+        b, fc, lvl = self.baud(), int(self.v_fc.get()), float(self.v_lvl.get())
+        tx = modem.TxStream(modem.transmission_bits([payload] * n, b), b, fc, fs=FS_CARD, amplitude=lvl)
+        return self._transmit(tx.read(tx.total), what)
+
+    def stop_tx(self):
+        self.stop_tx_flag.set()
+
+    # ----------------------------------------------------------- Accord, ID
+    def tune(self):
+        """Accord : porteuse de 3 s à la fréquence centrale (boîte d'accord, ALC)."""
+        if self.tx_busy:
+            return
+        fc, lvl = int(self.v_fc.get()), float(self.v_lvl.get())
+        sig = (0.9 * lvl * np.sin(2 * np.pi * fc * np.arange(3 * FS_CARD) / FS_CARD)).astype(np.float32)
+        self._start_tx(self._transmit, sig, "accord (porteuse 3 s)", False, False)
+
+    MORSE = {"A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.", "H": "....",
+             "I": "..", "J": ".---", "K": "-.-", "L": ".-..", "M": "--", "N": "-.", "O": "---", "P": ".--.",
+             "Q": "--.-", "R": ".-.", "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-",
+             "Y": "-.--", "Z": "--..", "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
+             "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.", "/": "-..-."}
+
+    def cw_signal(self, text, wpm=20):
+        fc, lvl = float(self.v_fc.get()), float(self.v_lvl.get())
+        dot = 1.2 / wpm
+        keys = []                                  # (allumé ?, durée en points)
+        for word in text.upper().split():
+            for ch in word:
+                code = self.MORSE.get(ch)
+                if not code:
+                    continue
+                for sym in code:
+                    keys += [(True, 1 if sym == "." else 3), (False, 1)]
+                keys[-1] = (False, 3)
+            keys[-1] = (False, 7)
+        out = []
+        r = int(0.005 * FS_CARD)
+        ramp = 0.5 - 0.5 * np.cos(np.pi * np.arange(r) / r)
+        for on, units in keys:
+            n = int(units * dot * FS_CARD)
+            if on:
+                env = np.ones(n)
+                env[:r] *= ramp
+                env[-r:] *= ramp[::-1]
+                t = np.arange(n) / FS_CARD
+                out.append(0.9 * lvl * env * np.sin(2 * np.pi * fc * t))
+            else:
+                out.append(np.zeros(n))
+        return np.concatenate(out).astype(np.float32)
+
+    def send_cwid(self):
+        """ID : l'indicatif en CW (20 mots/min) sur la fréquence audio du signal."""
+        if self.tx_busy:
+            return
+        if not self.callsign():
+            messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
+            return
+        self._start_tx(self._transmit, self.cw_signal("DE " + self.callsign()), "ID CW", False, True)
+
+    # ------------------------------------------------------------------ texte
+    def _cq_text(self):
+        return "CQ CQ de %s %s" % (self.callsign(), self.conf.get("locator", "")).strip()
+
+    def _73_text(self):
+        return "73 de %s" % self.callsign()
+
+    def send_text(self, text):
+        text = (text or "").strip()
+        if not text or self.tx_busy:
+            return
+        if not self.callsign():
+            messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
+            return
+        payload = hframe.encode_text(self.callsign(), text)
+        sent = hframe.decode(payload)["text"]
+        self._message(self.callsign(), sent, mine=True)
+        self._start_tx(self._tx_frames, payload, 1, "texte « %s »" % sent[:30])
+
+    def text_dialog(self):
+        w = getattr(self, "_txt_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        w = self._txt_win = ctk.CTkToplevel(self, fg_color=C_BG)
+        w.title("Envoi texte")
+        w.transient(self)
+        w.resizable(False, False)
+        c = card(w, "Message texte (65 caractères au plus)", C_ACCENT)
+        c.pack(padx=14, pady=14, fill="both")
+        box = ctk.CTkTextbox(c, width=460, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
+        box.pack(padx=14, pady=6)
+        box.insert("1.0", self.conf.get("msg", ""))
+        cnt = ctk.CTkLabel(c, text="", text_color=C_MUTED, font=ctk.CTkFont(size=11))
+        cnt.pack(anchor="e", padx=14)
+
+        def count(_=None):
+            n = len(box.get("1.0", "end").strip().encode("utf-8"))
+            cnt.configure(text="%d / %d" % (n, hframe.TEXT_MAX),
+                          text_color=C_TX if n > hframe.TEXT_MAX else C_MUTED)
+            self.conf["msg"] = box.get("1.0", "end").strip()
+        box.bind("<KeyRelease>", count)
+        count()
+        ctk.CTkLabel(c, text="Ce texte sert aussi au bandeau « Txt inclus » sur l'image.",
+                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w", padx=14)
+        bf = ctk.CTkFrame(c, fg_color="transparent")
+        bf.pack(fill="x", padx=14, pady=10)
+        for lbl, fn in (("CQ", lambda: (box.delete("1.0", "end"), box.insert("1.0", self._cq_text()), count())),
+                        ("73", lambda: (box.delete("1.0", "end"), box.insert("1.0", self._73_text()), count()))):
+            ctk.CTkButton(bf, text=lbl, width=60, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                          command=fn).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(bf, text="Fermer", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=lambda: (self.save_conf(), w.destroy())).pack(side="right")
+        ctk.CTkButton(bf, text="➤  Envoyer", width=110, fg_color=C_TX, hover_color=C_TX_H,
+                      command=lambda: (count(), self.save_conf(), self.send_text(box.get("1.0", "end")))).pack(
+            side="right", padx=6)
+
+    def _message(self, call, text, mine=False, snr=None):
+        line = "%s  %-9s %s%s\n" % (time.strftime("%H:%M:%S"), call, text,
+                                   ("   (S/N %+.0f dB)" % snr) if snr is not None else "")
+        self.msgbox.insert("end", ("→ " if mine else "← ") + line)
+        self.msgbox.see("end")
+        if not mine:
+            self.lb_rxmeta.configure(text="Message de %s : %s" % (call, text[:40]))
+            self.set_status("Message de %s : %s" % (call, text))
+            self.log_station(call, "texte", snr, text)
+            self._translate_msg(text)
+
+    # 0.32 : traduction des messages reçus dans la langue du programme (comme HFImage)
+    def _translate_msg(self, text):
+        """Le message part tel qu'il a été écrit ; à la réception, il est traduit par Internet
+        (Google Traduction, puis MyMemory) ; l'original reste affiché au-dessus."""
+        if not self.conf.get("msg_translate", True):
+            return
+        target = lang.i18n.get_lang()
+        translate.translate_async(text, target,
+                                  lambda res: res and self.ui(self._show_translation, target, res))
+
+    def _show_translation(self, target, res):
+        out, src = res
+        pair = "%s → %s" % ((src or "?").upper(), target.upper())
+        self.msgbox.insert("end", "   ↳ %s (%s) : %s\n" % (tr("traduction"), pair, out), "trad")
+        try:
+            self.msgbox.tag_config("trad", foreground="#4f9dff")
+        except Exception:
+            pass
+        self.msgbox.see("end")
+        self.log("%s (%s) : %s" % (tr("Traduction du message"), pair, out[:80]))
+
+    # ------------------------------------------------------------------- WAVE
+    def wave_dialog(self):
+        """Fenêtre WAVE, comme celle d'HFImage (0.26)."""
+        os.makedirs(WAV_DIR, exist_ok=True)
+        w = getattr(self, "_wav_win", None)
+        if w is not None and w.winfo_exists():
+            self._wav_refresh()
+            w.lift()
+            return
+        self._style_ttk()
+        w = self._wav_win = tk.Toplevel(self)
+        w.title("TxPix F4GOP — WAVE")
+        w.transient(self)
+        f = ttk.LabelFrame(w, text="Lire fichier Wave", padding=8)
+        f.pack(fill="both", expand=True, padx=8, pady=8)
+        self.lst_wav = tk.Listbox(f, height=14, width=52, activestyle="none", exportselection=False)
+        self.lst_wav.pack(fill="both", expand=True)
+        self.lst_wav.bind("<Double-Button-1>", lambda e: self.wav_play())
+        g = ttk.Frame(f)
+        g.pack(fill="x", pady=(8, 0))
+        rows = [
+            [("Mettre comme « begin.wav »", lambda: self.wav_set("begin.wav")),
+             ("Retirer « begin.wav »", lambda: self.wav_unset("begin.wav"))],
+            [("Mettre comme « end.wav »", lambda: self.wav_set("end.wav")),
+             ("Retirer « end.wav »", lambda: self.wav_unset("end.wav"))],
+            [("ÉMISSION", self.wav_play), ("SORTIE", w.destroy), ("Effacer", self.wav_delete),
+             ("Renommer", self.wav_rename)],
+            [("Importer…", self.wav_import), ("Texte waterfall…", self.wft_dialog),
+             ("Dossier", lambda: self._open_path(WAV_DIR))],
+        ]
+        for r, row in enumerate(rows):
+            span = 4 // len(row)
+            for c, (txt, cmd) in enumerate(row):
+                ttk.Button(g, text=txt, command=cmd).grid(row=r, column=c * span, columnspan=span,
+                                                          sticky="ew", padx=2, pady=2)
+        for c in range(4):
+            g.columnconfigure(c, weight=1, uniform="w")
+        self.btn_rec = ttk.Button(g, text="", command=self.toggle_record)
+        self.btn_rec.grid(row=4, column=0, columnspan=4, sticky="ew", padx=2, pady=(6, 2))
+        ttk.Label(f, text="begin.wav part avant chaque émission, end.wav après (comme EasyPal).").pack(
+            anchor="w", pady=(6, 0))
+        self._rec_label()
+        self._wav_refresh()
+
+    def _rec_label(self):
+        b = getattr(self, "btn_rec", None)
+        if b is not None and b.winfo_exists():
+            b.configure(text="■ Arrêter l'enregistrement" if self.rec_wav is not None else "● Enregistrer RX")
+
+    def _wav_refresh(self):
+        lst = getattr(self, "lst_wav", None)
+        if lst is None or not lst.winfo_exists():
+            return
+        try:
+            files = sorted((x for x in os.listdir(WAV_DIR) if x.lower().endswith(".wav")), key=str.lower)
+        except OSError:
+            files = []
+        lst.delete(0, "end")
+        for name in files:
+            mark = {"begin.wav": "   ← avant chaque émission",
+                    "end.wav": "   ← après chaque émission"}.get(name.lower(), "")
+            lst.insert("end", name + tr(mark))
+        self._wav_names = files
+
+    def _wav_selected(self):
+        sel = self.lst_wav.curselection()
+        if not sel:
+            messagebox.showinfo("TxPix", "Choisissez d'abord un fichier dans la liste.", parent=self._wav_win)
+            return None
+        return os.path.join(WAV_DIR, self._wav_names[sel[0]])
+
+    def wav_set(self, target):
+        p = self._wav_selected()
+        if not p:
+            return
+        dst = os.path.join(WAV_DIR, target)
+        if os.path.abspath(p) != os.path.abspath(dst):
+            shutil.copyfile(p, dst)
+        self.log("%s → %s" % (os.path.basename(p), target))
+        self._wav_refresh()
+
+    def wav_unset(self, target):
+        p = os.path.join(WAV_DIR, target)
+        if os.path.exists(p):
+            os.remove(p)
+            self.log("%s retiré." % target)
+        self._wav_refresh()
+
+    def wav_delete(self):
+        p = self._wav_selected()
+        if p and messagebox.askyesno("TxPix", "Effacer %s ?" % os.path.basename(p), parent=self._wav_win):
+            os.remove(p)
+            self._wav_refresh()
+
+    def wav_rename(self):
+        from tkinter import simpledialog
+        p = self._wav_selected()
+        if not p:
+            return
+        new = simpledialog.askstring("TxPix", "Nouveau nom :", initialvalue=os.path.basename(p),
+                                     parent=self._wav_win)
+        if not new:
+            return
+        if not new.lower().endswith(".wav"):
+            new += ".wav"
+        os.replace(p, os.path.join(WAV_DIR, os.path.basename(new)))
+        self._wav_refresh()
+
+    def wav_import(self):
+        ps = filedialog.askopenfilenames(parent=self._wav_win, filetypes=[("WAV", "*.wav")])
+        for p in ps:
+            shutil.copy(p, WAV_DIR)
+        self._wav_refresh()
+
+    def wav_play(self):
+        p = self._wav_selected()
+        if not p or self.tx_busy:
+            return
+        try:
+            sig = self._wav48(p, float(self.v_lvl.get()))
+        except Exception as e:
+            messagebox.showerror("TxPix", "Fichier illisible :\n%s" % e, parent=self._wav_win)
+            return
+        self._start_tx(self._transmit, sig, "WAV « %s »" % os.path.basename(p), False, True)
+
+    def toggle_record(self):
+        """● Enregistrer RX : le son reçu (12 kHz) dans un fichier RX_date_heure.wav."""
+        if self.rec_wav is not None:
+            with self.rec_lock:
+                w, self.rec_wav = self.rec_wav, None
+                w.close()
+            self._rec_label()
+            self._style_buttons()
+            self._wav_refresh()
+            self.log("Enregistrement arrêté : %s" % self.rec_path)
+            return
+        if self.in_stream is None:
+            messagebox.showinfo("TxPix", "Lancez d'abord l'écoute : l'enregistrement prend le son reçu.")
+            return
+        os.makedirs(WAV_DIR, exist_ok=True)
+        self.rec_path = os.path.join(WAV_DIR, time.strftime("RX_%Y%m%d_%H%M%S.wav"))
+        w = wave.open(self.rec_path, "wb")
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(modem.FS)
+        with self.rec_lock:
+            self.rec_wav = w
+        self._rec_label()
+        self._style_buttons()
+        self.log("Enregistrement du son reçu : %s" % self.rec_path)
+
+    # -------------------------------------------------------------- Txt inclus
+    def toggle_txtinc(self):
+        self.v_txtinc.set(not self.v_txtinc.get())
+        if self.v_txtinc.get() and not self.conf.get("msg"):
+            self.text_dialog()
+        self._style_buttons()
+        self.save_conf()
+        self._update_preview()
+
+    def _overlay(self, img):
+        """Bandeau en bas de l'image : indicatif, date et texte."""
+        from PIL import ImageFont
+        img = img.convert("RGB").copy()
+        w, h = img.size
+        bh = max(22, int(h * 0.075))
+        txt = "  ·  ".join(t for t in (self.callsign(), time.strftime("%d/%m/%Y %H:%M"),
+                                       self.conf.get("msg", "").strip()) if t)
+        band = Image.new("RGBA", (w, bh), (0, 0, 0, 150))
+        img.paste(band, (0, h - bh), band)
+        d = ImageDraw.Draw(img)
+        size = int(bh * 0.5)
+        font = load_font(size, bold=True)
+        while size > 8 and d.textlength(txt, font=font) > w - bh:
+            size -= 1
+            font = load_font(size, bold=True)
+        d.text((int(bh * 0.4), h - bh / 2), txt, fill=(255, 255, 255), font=font, anchor="lm")
+        return img
+
+    # --------------------------------------------------------------- Relire RX
+    def replay_rx(self):
+        """Redécode les 15 dernières minutes reçues (par exemple après un changement de fréquence centrale)."""
+        if not self.rx_hist:
+            self.log("Relire RX : rien d'enregistré (l'écoute n'a pas tourné).")
+            self.set_status("Relire RX : rien d'enregistré.")
+            return
+        audio12 = np.concatenate(list(self.rx_hist)).astype(np.float64)
+        self.log("Relire RX : %.0f s de réception, centre %d Hz…" % (len(audio12) / modem.FS, self.v_fc.get()))
+        self.set_status("Relire RX en cours…")
+
+        def run(a, fc):
+            demod = modem.StreamDemod(self.baud(), fc)
+            wf = Waterfall()
+            n = 0
+            step = int(2 * modem.FS)
+            for i in range(0, len(a), step):
+                chunk = a[i:i + step]
+                wf.rows(chunk)
+                for fr in demod.feed(chunk):
+                    n += 1
+                    self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(self.baud())))
+            for fr in demod.flush():
+                n += 1
+                self._on_frame(fr, None, None)
+            self.ui(self.log, "Relire RX terminé : %d trame(s) trouvée(s)." % n)
+            self.ui(self.set_status, "Relire RX terminé : %d trame(s)." % n)
+        threading.Thread(target=run, args=(audio12, int(self.v_fc.get())), daemon=True).start()
+
+    # ------------------------------------------------------------ Log Station
+    def log_station(self, call, kind, snr=None, info=""):
+        line = [time.strftime("%d/%m/%Y"), time.strftime("%H:%M:%S"), call, kind,
+                "" if snr is None else "%+.0f" % snr, self._dial_text(), info]
+        try:
+            new = not os.path.exists(LOG_CSV)
+            with open(LOG_CSV, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
+                if new:
+                    f.write("Date;Heure;Indicatif;Type;S/N (dB);Fréquence (MHz);Détail\n")
+                f.write(";".join(str(x).replace(";", ",") for x in line) + "\n")
+        except OSError as e:
+            self.log("Log Station non écrit : %s" % e)
+        self._show_log_line(line)
+
+    def _show_log_line(self, line):
+        d, h, call, kind, snr, freq, info = line
+        self.logst.insert("1.0", "%s %s  %-9s %-6s %5s  %7s  %s\n" % (d, h[:5], call, kind, snr, freq, info[:60]))
+
+    def _load_log(self):
+        try:
+            with open(LOG_CSV, encoding="utf-8-sig") as f:
+                rows = [l.rstrip("\n").split(";") for l in f.readlines()[1:]][-300:]
+        except OSError:
+            rows = []
+        for r in rows:
+            if len(r) >= 7:
+                self._show_log_line(r[:6] + [";".join(r[6:])])
+
+    def export_log(self):
+        if not os.path.exists(LOG_CSV):
+            messagebox.showinfo("TxPix", "Le journal des stations est encore vide.")
+            return
+        p = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")],
+                                         initialfile="TxPix_stations.csv")
+        if p:
+            import shutil
+            shutil.copy(LOG_CSV, p)
+            self.log("Journal des stations exporté : %s" % p)
+
+    # ----------------------------------------------------------------- IMG/QSL
+    def qsl_dialog(self):
+        """IMG/QSL : la fenêtre « Carte QSL » d'HFImage (style, cadres, modèles, textes à placer)."""
+        w = getattr(self, "_qsl_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        self._style_ttk()
+        self._qsl_win = qsldlg.open_qsl(self)
+
+    # --------------------------------------------------------------- Fréquence
+    def _freq_label(self):
+        self.btn_freq.configure(text="%s ▾" % self.v_dial.get())
+
+    def freq_menu(self, anchor=None):
+        m = tk.Menu(self, tearoff=0)
+        for f in self.conf.get("dials") or DIALS:
+            m.add_command(label="%s MHz" % f, command=lambda x=f: self._dial_chosen(x))
+        m.add_separator()
+        m.add_command(label="Autre fréquence…", command=self._other_freq)
+        if getattr(self, "rig_freq", None):
+            m.add_command(label="Ajouter la fréquence du poste (%s MHz)" % self._dial_text(),
+                          command=lambda: self._dial_chosen(self._dial_text(), qsy=False))
+        a = anchor or self.btn_freq
+        x, y = a.winfo_rootx(), a.winfo_rooty() + a.winfo_height()
+        m.tk_popup(x, y)
+
+    def _other_freq(self):
+        d = ctk.CTkInputDialog(text="Fréquence en MHz (ex. 7,058) :", title="Fréquence")
+        v = d.get_input()
+        if v:
+            self._dial_chosen(v)
+
+
+    def send_rxok(self):
+        """Bouton : confirme à l'émetteur que son image est bien reçue."""
+        if self.pending_ok is None or self.tx_busy:
+            return
+        if not self.callsign():
+            messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
+            return
+        to, crc, snr = self.pending_ok
+        self.pending_ok = None
+        self.btn_ok.configure(state="disabled", text="✓  Rx OK envoyé à %s" % to, fg_color=C_CARD)
+        payload = hframe.encode_rxok(self.callsign(), to, crc, snr, self.my_loc())
+        self._start_tx(self._tx_frames, payload, 1, "Rx OK pour %s" % to)
+
+    def _auto_rxok(self, tries=0):
+        """Rx OK automatique : délai au hasard, puis seulement si la fréquence est libre."""
+        if self.pending_ok is None:
+            return
+        busy = self.tx_busy
+        if not busy and self.rx_wf is not None:
+            lvl = self.rx_wf.snr(float(self.v_fc.get()), 1.0)
+            busy = lvl is not None and lvl > -3
+        if busy:
+            if tries < 6:
+                self.after(int(random.uniform(3, 8) * 1000), lambda: self._auto_rxok(tries + 1))
+            else:
+                self.log("Rx OK automatique abandonné : fréquence occupée (bouton « Envoyer Rx OK » possible).")
+            return
+        self.send_rxok()
+
+    # -------------------------------------------------------------- réception
+    def _switch_rx(self):
+        want = bool(self.sw_rx.get())
+        if want != (self.in_stream is not None):
+            self.toggle_rx()
+
+    def toggle_rx(self):
+        if sd is None:
+            self.sw_rx.deselect()
+            self.log("Carte son indisponible.")
+            return
+        if self.in_stream is None:
+            raw = queue.Queue()
+
+            def cb(indata, n, t, status):
+                raw.put(indata[:, 0].copy())
+            try:
+                self.in_stream = sd.InputStream(samplerate=FS_CARD, channels=1, dtype="float32",
+                                                device=self._dev_index(self.v_in.get()),
+                                                callback=cb, blocksize=4800)
+                self.in_stream.start()
+            except Exception as e:
+                self.in_stream = None
+                self.sw_rx.deselect()
+                self.log("ERREUR carte son : %s" % e)
+                self.set_status("Carte son : %s" % e)
+                return
+            self.rx_stop = threading.Event()
+            threading.Thread(target=self._rx_worker,
+                             args=(raw, self.baud(), int(self.v_fc.get()), self.rx_stop),
+                             daemon=True).start()
+            self.sw_rx.select()
+            self.log("Écoute : %d bauds, %d Hz" % (self.baud(), self.v_fc.get()))
+        else:
+            if self.rec_wav is not None:          # plus d'écoute : l'enregistrement s'arrête
+                self.toggle_record()
+            self.rx_stop.set()
+            try:
+                self.in_stream.stop()
+                self.in_stream.close()
+            except Exception:
+                pass
+            self.in_stream = None
+            self.sw_rx.deselect()
+        self._update_pills()
+
+    def _rx_worker(self, raw, baud, fc, stop):
+        dec = Decim48to12()
+        demod = modem.StreamDemod(baud, fc)
+        self.rx_demod = demod
+        wf = Waterfall()
+        mon_cur, mon_pos, mon_dec, mon_wf = None, 0, None, None
+        paused = False
+        while not stop.is_set():
+            try:
+                x = raw.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if self.rx_pause or time.time() < self.rx_hold:
+                paused = True
+                # émission : le poste est muet ; ni cascade ni S/N avec ce silence. On montre à la
+                # place le son envoyé au poste, au même rythme (notre trame défile en direct).
+                mon = self.tx_mon
+                if mon is not None:
+                    if mon is not mon_cur:
+                        mon_cur, mon_pos, mon_dec, mon_wf = mon, 0, Decim48to12(), Waterfall()
+                    seg = mon[mon_pos:mon_pos + len(x)].astype(np.float64)
+                    mon_pos += len(x)
+                    if len(seg) < len(x):
+                        seg = np.concatenate([seg, np.zeros(len(x) - len(seg))])
+                    rows = mon_wf.rows(mon_dec.process(seg))
+                    if rows is not None:
+                        self.q.put(("wftx", rows))
+                continue
+            if paused:                            # reprise : on repart propre (pas de « clic » blanc)
+                paused = False
+                dec = Decim48to12()
+                wf.rest = np.zeros(0)
+            self.rx_peak = max(self.rx_peak * 0.9, float(np.abs(x).max()))
+            rms = float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) + 1e-9
+            self.rx_dbfs = 20 * np.log10(rms) if self.rx_dbfs is None else \
+                0.7 * self.rx_dbfs + 0.3 * 20 * np.log10(rms)
+            a = dec.process(x.astype(np.float64))
+            self.rx_hist.append(a.astype(np.float32))
+            if self.rec_wav is not None:
+                with self.rec_lock:
+                    if self.rec_wav is not None:
+                        self.rec_wav.writeframes(np.clip(a * 32767, -32767, 32767).astype("<i2").tobytes())
+            rows = wf.rows(a)
+            if rows is not None:
+                self.q.put(("wf", rows))
+            self.rx_wf = wf
+            try:
+                for fr in demod.feed(a):
+                    self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
+            except Exception as e:
+                self.q.put(("log", "ERREUR décodage : %s" % e))
+
+    def _on_frame(self, fr, local, snr=None):
+        try:
+            ann = hframe.decode(fr["payload"])
+        except Exception as e:
+            self.ui(self.log, "Trame ignorée : %s" % e)
+            return
+        if ann["type"] in ("rxok", "text"):
+            self.ui(self._frame_seen, fr, snr, None)
+        if ann["type"] == "rxok":
+            self.ui(self._got_rxok, ann)
+            return
+        if ann["type"] == "text":
+            k = (ann["from"], ann["text"])
+            if time.time() - self.seen_txt.get(k, 0) > 300:
+                self.seen_txt[k] = time.time()
+                self.ui(self._message, ann["from"] or "?", ann["text"], False, snr)
+                self.ui(self._add_station, ann["from"] or "?", snr, None, "TXT")
+            return
+        ann["snr"] = snr
+        call = ann["callsign"] or "?"
+        self.ui(self._frame_seen, fr, snr, ann)
+        key = (ann["crc"], ann["size"])
+        snr_txt = ("S/N %+.0f dB" % snr) if snr is not None else "S/N ?"
+        self.ui(self.log, "Annonce de %s : %s (%s), %s, écart %+.0f Hz"
+                % (call, ann["url"], fmt_size(ann["size"]), snr_txt, fr["freq_offset"]))
+        self.ui(self._note_loc, call, ann.get("loc"))
+        self.ui(self._add_station, call, snr)
+        if time.time() - self.seen.get(key, 0) < 600:
+            return
+        self.seen[key] = time.time()
+        self.ui(self.lb_from.configure, text=call)
+        self.ui(self.lb_rxmeta.configure, text="Annonce de %s  ·  %s  ·  %s" % (
+            call, snr_txt, time.strftime("%H:%M:%S")))
+        self.ui(self.set_status, "Annonce de %s : téléchargement de %s…" % (call, fmt_size(ann["size"])))
+        threading.Thread(target=self._fetch, args=(ann, local), daemon=True).start()
+
+    def _frame_seen(self, fr, snr, ann):
+        self.flash("sync", C_OK, 3)
+        self.flash("trame", C_OK, 5)
+        if snr is not None:
+            self.last_snr = snr
+        self.cell[("rx", "off")].configure(text="%+.0f Hz" % fr["freq_offset"])
+        if ann is not None:
+            self.cell[("rx", "size")].configure(text=fmt_size(ann["size"]))
+
+    def _download(self, url, size, crc, tries=4):
+        """Téléchargement de l'image annoncée, avec progression (mêmes contrôles qu'HFImage)."""
+        import urllib.request
+        import netssl
+        last = None
+        for k in range(tries):
+            try:
+                hybrid._check_url(url)
+                if size <= 0 or size > hybrid.MAX_DOWNLOAD:
+                    raise hybrid.Refused("taille annoncée invalide (%d octets)" % size)
+                hybrid._check_public_url(url)
+                req = urllib.request.Request(url, headers={"User-Agent": hybrid.USER_AGENT})
+                opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=netssl.context()),
+                                                     hybrid._PublicRedirect())
+                buf = bytearray()
+                with opener.open(req, timeout=20) as r:
+                    while len(buf) <= size:
+                        chunk = r.read(16384)
+                        if not chunk:
+                            break
+                        buf += chunk
+                        self.ui(self.cell[("rx", "xfer")].configure, text="%.0f %%" % min(100, 100 * len(buf) / size))
+                data = bytes(buf)
+                if len(data) != size:
+                    head = data[:600].lower()
+                    if b"<html" in head or b"<!doctype" in head:
+                        raise RuntimeError("le serveur renvoie une page web (erreur 404 ?) au lieu de l'image")
+                    raise RuntimeError("taille reçue %d au lieu de %d octets" % (len(data), size))
+                if zlib.crc32(data) != crc:
+                    raise RuntimeError("CRC32 différent : ce n'est pas l'image annoncée")
+                return data
+            except hybrid.Refused:
+                raise
+            except Exception as e:
+                last = e
+                self.ui(self.log, "Téléchargement : essai %d/%d échoué (%s)" % (k + 1, tries, e))
+                if k + 1 < tries:
+                    time.sleep(5)
+        raise RuntimeError(str(last))
+
+    def _fetch(self, ann, local):
+        try:
+            if local is not None:
+                data = local
+                if len(data) != ann["size"] or zlib.crc32(data) != ann["crc"]:
+                    raise RuntimeError("taille ou CRC32 différents")
+                self.ui(self.log, "Simulation : image prise sur le PC (pas de téléchargement).")
+            else:
+                self.ui(self.set_status, "Téléchargement de l'image de %s…" % ann["callsign"])
+                self.ui(self.flash, "dl", C_WARN, None)
+                self.ui(self.cell[("rx", "xfer")].configure, text="0 %")
+                data = self._download(ann["url"], ann["size"], ann["crc"])
+            ann["sim"] = local is not None
+            path = os.path.join(RX_DIR, ann["name"])
+            if ann.get("snr") is not None:
+                self.snr_of[ann["name"]] = ann["snr"]
+            with open(path, "wb") as fh:
+                fh.write(data)
+            self.ui(self.led_off, "dl")
+            self.ui(self.cell[("rx", "xfer")].configure, text="100 %")
+            self.ui(self._received, ann, path)
+        except Exception as e:
+            self.ui(self.flash, "dl", C_TX, 8)
+            self.ui(self.cell[("rx", "xfer")].configure, text="échec")
+            self.seen.pop((ann["crc"], ann["size"]), None)
+            self.ui(self.log, "Image de %s non reçue : %s" % (ann["callsign"] or "?", e))
+            self.ui(self.set_status, "Téléchargement impossible.")
+
+    def _received(self, ann, path):
+        self.flash("image", C_OK, 15)
+        self._show_file(path)
+        self.tabs.set("RX")
+        call = ann["callsign"] or "?"
+        self._add_station(call, ann.get("snr"), path)
+        if not ann.get("sim"):
+            self.log_station(call, "image", ann.get("snr"), os.path.basename(path))
+        self.log(">>> IMAGE REÇUE de %s : %s" % (call, os.path.basename(path)))
+        self.set_status("Image reçue de %s." % call)
+        self.bell()
+        if not ann.get("sim") and hframe.file_call(call) != hframe.file_call(self.callsign() or "#"):
+            self._web_queue("rx", path, call)       # pas ma propre image entendue en retour
+        if hframe.file_call(call) == hframe.file_call(self.callsign() or "#"):
+            return                                # ma propre image (simulation)
+        self.pending_ok = (call, ann["crc"], ann.get("snr"))
+        self.btn_ok.configure(state="normal", text="✓  Envoyer Rx OK à %s" % call, fg_color=C_OK,
+                              text_color="#ffffff")
+        if self.v_autook.get() and not ann.get("sim"):
+            self.after(int(random.uniform(2, 15) * 1000), self._auto_rxok)
+
+    def my_loc(self):
+        return hframe.valid_locator(self.conf.get("locator") or "")
+
+    def _note_loc(self, call, loc):
+        """Mémorise le locator d'une station (pour la carte), 500 stations au plus."""
+        if not call or not loc:
+            return
+        k = hframe.file_call(call)
+        if self.locs.get(k) == loc:
+            return
+        self.locs.pop(k, None)
+        self.locs[k] = loc
+        while len(self.locs) > 500:
+            self.locs.pop(next(iter(self.locs)))
+        if self._map_win is not None and self._map_win.winfo_exists():
+            self._map_win.layout()
+
+    def gear_menu(self):
+        """Menu de la roue crantée (⚙) : les fonctions moins courantes."""
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Texte waterfall…", command=self.wft_dialog)
+        m.add_command(label="Site web / Digi-Sites…", command=self.web_dialog)
+        m.add_command(label="Carte des Rx OK", command=self.open_map)
+        m.add_separator()
+        m.add_command(label="Poste radio (CAT / PTT)…", command=self.radio_dialog)
+        m.add_command(label="Serveur hybride…", command=self.server_dialog)
+        m.add_command(label="Apparence…", command=lambda: self.tabs.set("Réglages"))
+        m.add_separator()
+        m.add_command(label="Dossier des fichiers WAV",
+                      command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
+        m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
+        m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))
+        m.add_command(label="À propos de TxPix", command=self.about)
+        b = self.btn_gear
+        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def wft_dialog(self):
+        w = getattr(self, "_wft_win", None)
+        if w is not None and w.w.winfo_exists():
+            w.w.lift()
+            return
+        self._wft_win = wftdlg.WftWindow(self, WAV_DIR)
+
+    def dial_hz(self):
+        try:
+            return int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
+        except (ValueError, AttributeError):
+            return None
+
+    def dedication(self):
+        w = getattr(self, "_ded_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        w = self._ded_win = ctk.CTkToplevel(self, fg_color=C_BG)
+        w.title("Dédié à W3WVG")
+        w.transient(self)
+        w.resizable(False, False)
+        c = card(w, None)
+        c.pack(padx=16, pady=16)
+        self._imgs["us_big"] = ctk.CTkImage(draw_us_flag(120, 64), draw_us_flag(120, 64), size=(120, 64))
+        ctk.CTkLabel(c, text="", image=self._imgs["us_big"]).pack(pady=(18, 8))
+        ctk.CTkLabel(c, text="W3WVG", font=ctk.CTkFont(size=22, weight="bold"), text_color=C_ACCENT).pack()
+        ctk.CTkLabel(c, text=DEDICATION, wraplength=420, justify="center",
+                     font=ctk.CTkFont(size=13)).pack(padx=24, pady=(10, 6))
+        ctk.CTkLabel(c, text="Denis F4GOP", font=ctk.CTkFont(size=13, slant="italic"),
+                     text_color=C_MUTED).pack(pady=(0, 6))
+        ctk.CTkButton(c, text="Fermer", width=100, command=w.destroy).pack(pady=(6, 18))
+
+    def about(self):
+        messagebox.showinfo("TxPix", ("TxPix F4GOP  v%s\n\nImages en mode hybride (Internet + annonce GMSK sur HF)."
+                                      "\nLicence GNU GPL v3  ·  f4gop.denis@gmail.com\n\n" % VERSION)
+                            + DEDICATION + "\n\nÉcrit par F4GOP avec l'aide d'une intelligence artificielle "
+                            "(Claude, Anthropic).\nModules d'HFImage F4GOP ; fond de carte Natural Earth ; "
+                            "émoticônes Twemoji (CC-BY 4.0).")
+
+    def open_map(self):
+        w = self._map_win
+        if w is not None and w.winfo_exists():
+            w.lift()
+            w.replay()
+            return
+        self._map_win = rxokmap.RxOkMap(self, bg=C_BG, font_family=LOOK["family"])
+
+    def _got_rxok(self, ok):
+        self._note_loc(ok["from"], ok.get("loc"))
+        self._add_station(ok["from"] or "?", ok.get("snr"), None, "OK")
+        me = hframe.file_call(self.callsign() or "#")
+        if hframe.file_call(ok["to"]) == me and ok["crc"] in self.sent:
+            if not any(r["call"] == ok["from"] and r["crc"] == ok["crc"] for r in self.rxok):
+                self.rxok.insert(0, dict(call=ok["from"], snr=ok["snr"], time=time.time(), crc=ok["crc"],
+                                         name=self.sent[ok["crc"]], loc=ok.get("loc") or ""))
+                self._fill_rxok()
+                if self._map_win is not None and self._map_win.winfo_exists():
+                    self._map_win.replay()
+                self.log_station(ok["from"], "rx ok", ok["snr"], self.sent[ok["crc"]])
+            self.log(">>> Rx OK de %s (S/N %+d dB) pour %s" % (ok["from"], ok["snr"], self.sent[ok["crc"]]))
+            self.set_status("Rx OK de %s." % ok["from"])
+        else:
+            self.log("Rx OK de %s pour %s (pas pour moi)" % (ok["from"], ok["to"]))
+
+    def _show_file(self, path):
+        if not path:
+            return
+        try:
+            img = Image.open(path)
+            img.load()
+            if not (path.lower().endswith(".gif") and self._set_anim(self.rx_pic, path)):
+                self._set_pic(self.rx_pic, img.convert("RGB"))
+            self._set_thumb(img.convert("RGB"))
+            name = os.path.basename(path)
+            snr = self.snr_of.get(name)
+            self.lb_from.configure(text=name.split("_")[0])
+            self.rx_line.configure(text="  de %s      %s      %s      %d × %d pixels      %s" % (
+                name.split("_")[0], ("S/N=%+.0f dB" % snr) if snr is not None else "S/N=?",
+                time.strftime("%d/%m/%Y  %H:%M", time.localtime(os.path.getmtime(path))),
+                img.width, img.height, fmt_size(os.path.getsize(path))))
+            self.current = path
+        except Exception as e:
+            self.rx_line.configure(text="  Image illisible : %s" % e)
+
+    def _load_gallery(self):
+        files = self._list_images(RX_DIR)
+        for p in reversed(files[:40]):          # stations des images déjà reçues
+            call = os.path.basename(p).split("_")[0]
+            self.stations[call] = dict(time=os.path.getmtime(p), snr=None, dial="", path=p)
+        self._fill_stations()
+        if files:
+            self._show_file(files[0])
+
+    def open_current(self):
+        if self.current:
+            self._open_path(self.current)
+
+    # ------------------------------------------------------------ simulation
+    def simulate(self):
+        try:
+            data, ext, img = self._prepare()
+        except Exception as e:
+            messagebox.showerror("TxPix", str(e))
+            return
+        call = self.callsign() or "F4GOP"
+        ext = ext if ext in hframe.EXTS else "jpg"
+        if self.last_upload and self.last_upload[1:3] == (len(data), zlib.crc32(data)):
+            base, _, _, stamp, ext = self.last_upload
+            local = None
+        else:
+            base, stamp, local = "https://exemple.fr/hfimage/txpix/", int(time.time()), data
+        b, fc, n = self.baud(), int(self.v_fc.get()), self.repeats()
+        args = (hframe.encode(call, len(data), zlib.crc32(data), base, stamp, ext, self.my_loc()), b, fc, n, local,
+                self.v_snr.get(), lang.back(self.v_chan.get(), channel.CHANNELS), self.v_foff.get())
+        self.log("Simulation : %s, SNR %+d dB, décalage %+d Hz, annonce %d×"
+                 % (lang.back(self.v_chan.get(), channel.CHANNELS), self.v_snr.get(), self.v_foff.get(), n))
+        self.set_status("Simulation en cours…")
+        self.seen.clear()
+        self.tabs.set("RX")
+        threading.Thread(target=self._sim_worker, args=args, daemon=True).start()
+
+    def simulate_rxok(self):
+        """Une station fictive (F5TEST) confirme la réception de ma dernière image."""
+        if not self.sent:
+            messagebox.showinfo("TxPix", "Envoyez d'abord une image : le Rx OK confirme la dernière image envoyée.")
+            return
+        crc = list(self.sent)[-1]
+        payload = hframe.encode_rxok("F5TEST", self.callsign() or "F4GOP", crc, -4, "JN03TO")
+        self.log("Simulation : Rx OK de F5TEST, %s, SNR %+d dB" % (lang.back(self.v_chan.get(), channel.CHANNELS), self.v_snr.get()))
+        threading.Thread(target=self._sim_worker, args=(payload, self.baud(), int(self.v_fc.get()), 1, None,
+                                                         self.v_snr.get(), lang.back(self.v_chan.get(), channel.CHANNELS), self.v_foff.get()),
+                         daemon=True).start()
+
+    def _sim_worker(self, payload, b, fc, n, local, snr, chan, foff):
+        tx = modem.TxStream(modem.transmission_bits([payload] * n, b), b, fc)
+        ch = channel.ChannelStream(snr, chan, foff, duration_s=tx.total / modem.FS + 5)
+        demod = modem.StreamDemod(b, fc)
+        wf = Waterfall()
+        found = 0
+
+        def feed(a):
+            nonlocal found
+            rows = wf.rows(a)
+            if rows is not None:
+                self.q.put(("wf", rows))
+            for fr in demod.feed(a):
+                found += 1
+                self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))
+            time.sleep(len(a) / modem.FS / 2)        # 2 fois plus vite que le temps réel
+
+        feed(ch.noise(int(1.0 * modem.FS)))
+        while tx.remaining():
+            feed(ch.process(tx.read_analytic(int(0.25 * modem.FS))))
+        feed(ch.noise(int(1.5 * modem.FS)))
+        for fr in demod.flush():
+            found += 1
+            self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))
+        self.ui(self.log, "Simulation terminée : %d trame(s) décodée(s) sur %d." % (found, n))
+        if not found:
+            self.ui(self.set_status, "Simulation : trame non décodée (signal trop faible ou fading).")
+
+    # ------------------------------------------------------------ boucle
+    def _poll(self):
+        k = 0
+        try:
+            while k < 300:
+                kind, val = self.q.get_nowait()
+                k += 1
+                if kind == "call":
+                    fn, a = val
+                    try:
+                        fn(*a[0], **a[1])
+                    except Exception:
+                        traceback.print_exc()
+                elif kind == "log":
+                    self.log(val)
+                elif kind in ("wf", "wftx"):
+                    self._wf_add(val, kind == "wftx")
+        except queue.Empty:
+            pass
+        if self.wf_dirty:
+            self._draw_wf()
+        self._update_status()
+        if int(time.time()) % 5 == 0 and hasattr(self, "st_list"):
+            self._fill_stations(force=False)
+        if self.in_stream is not None:
+            pass
+        self.after(120, self._poll)
+
+    def _wf_add(self, rows, tx=False):
+        """Nouvelles lignes de la cascade ; leurs couleurs sont fixées maintenant (comme HFImage) :
+        une émission ne fausse plus l'échelle, et le retour en réception est tout de suite normal."""
+        rng = WF_RANGE.get(self.conf.get("wf_contrast", "Normal"), 30.0)
+        rows = np.asarray(rows, dtype=np.float64)
+        m = len(rows)
+        if tx:
+            top = float(np.percentile(rows, 99.9))
+            if self.wf_tx[0] and getattr(self, "wf_txtop", None) is not None:
+                top = max(top, self.wf_txtop - 0.5)      # même échelle pendant toute l'émission
+            self.wf_txtop = top                        # (un silence en fin d'émission reste sombre)
+            lo, hi = top - rng - 12, top
+            # fond de bruit léger autour de notre signal propre (sinon tout noir)
+            rows = np.maximum(rows, lo + np.clip(np.random.normal(3.5, 2.2, rows.shape), 0, None))
+        else:
+            med = float(np.percentile(rows, 20))
+            pk = float(np.percentile(rows, 99.7))
+            if self.wf_floor is None or self.wf_rows == 0:
+                self.wf_floor, self.wf_peak = med, pk
+            else:
+                self.wf_floor = 0.85 * self.wf_floor + 0.15 * med
+                self.wf_peak = max(pk, 0.9 * self.wf_peak + 0.1 * pk)
+            lo = self.wf_floor
+            hi = max(self.wf_peak, lo + rng)            # un simple souffle reste sombre
+        self.wf_data = np.vstack([rows[::-1], self.wf_data])[:WF_H]   # récent en haut
+        self.wf_lo = np.concatenate([np.full(m, lo), self.wf_lo])[:WF_H]
+        self.wf_hi = np.concatenate([np.full(m, hi), self.wf_hi])[:WF_H]
+        self.wf_tx = np.concatenate([np.full(m, tx), self.wf_tx])[:WF_H]
+        self.wf_rows = min(WF_H, self.wf_rows + m)
+        self.wf_dirty = True
+
+    def _draw_wf(self):
+        """Cascade. 0.23 : les éléments du dessin sont gardés et seulement mis à jour (plus rapide)."""
+        if not hasattr(self, "v_fc"):                    # fenêtre encore en construction
+            return
+        self.wf_dirty = False
+        cv = self.wf
+        cw, ch = max(60, cv.winfo_width()), max(WF_TOP + 20, cv.winfo_height())
+        h = min(WF_H, ch - WF_TOP)                       # lignes visibles
+        img = self.wf_data
+        silent = (self.in_stream is not None and self.rx_dbfs is not None and self.rx_dbfs < SILENT_DBFS
+                  and not self.rx_pause)
+        if getattr(self, "_wf_size", None) != (cw, h):    # taille changée : on refait le décor
+            self._wf_size = (cw, h)
+            self._wf_cols = np.minimum((np.arange(cw) * WF_W / cw).astype(int), WF_W - 1)
+            cv.delete("all")
+            self._imgs["wf"] = tk.PhotoImage(width=cw, height=h)
+            cv.create_image(0, WF_TOP, anchor="nw", image=self._imgs["wf"])
+            for f in range(500, 3000, 500):              # échelle des fréquences
+                cv.create_text(f / WF_FMAX * (cw - 1), SPEC_H + 7, text=str(f), fill="#8f9aa7",
+                               font=("Segoe UI", 7))
+            self._wf_spec = cv.create_line(0, SPEC_H - 3, cw, SPEC_H - 3, fill="#f0a040", width=1)
+            self._wf_band = cv.create_line(0, 0, 0, 0, fill="#ff6b4a", width=3)
+            self._wf_silent = cv.create_text(cw / 2, WF_TOP + h / 2, text="pas de signal d'entrée",
+                                             fill="#8f9aa7", font=("Segoe UI", 10), state="hidden")
+            self._wf_txsig = None
+        cols = self._wf_cols
+        lo, hi = self.wf_lo[:h, None], self.wf_hi[:h, None]
+        norm = (img[:h] - lo) / (hi - lo + 1e-9)          # chaque ligne avec l'échelle de son arrivée
+        view = norm[:, cols]
+        if silent:
+            view = np.where(self.wf_tx[:h, None], view, 0.0)
+        rgb = WF_LUT[np.clip(view * 255, 0, 255).astype(np.uint8)]
+        data = b"P6\n%d %d\n255\n" % (cw, h) + np.ascontiguousarray(rgb).tobytes()
+        self._imgs["wf"].configure(data=data, format="ppm")
+        # courbe du spectre (moyenne des dernières lignes, lissée), même règle de contraste
+        recent = np.mean(norm[:min(6, max(1, self.wf_rows))], axis=0)
+        recent = np.convolve(recent, np.ones(7) / 7, mode="same")
+        self.spec = recent if self.spec is None or self.spec.shape != recent.shape else 0.6 * self.spec + 0.4 * recent
+        smin = np.percentile(self.spec, 5)
+        smax = max(np.percentile(self.spec, 99.5), smin + 0.6)
+        xs = np.arange(0, cw, 2)
+        if silent:
+            ys = np.full(len(xs), SPEC_H - 3.0)
+        else:
+            ys = SPEC_H - 3 - (self.spec[cols[xs]] - smin) / (smax - smin + 1e-9) * (SPEC_H - 6)
+        cv.coords(self._wf_spec, *np.column_stack([xs, np.clip(ys, 2, SPEC_H - 2)]).ravel().tolist())
+        # trait rouge à gauche : lignes de notre émission (refait seulement s'il a bougé)
+        txr = self.wf_tx[:h]
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], txr.astype(int), [0]]))) if txr.any() else []
+        sig = tuple(int(e) for e in edges)
+        if sig != self._wf_txsig:
+            self._wf_txsig = sig
+            cv.delete("txm")
+            for a, b2 in zip(sig[::2], sig[1::2]):
+                cv.create_rectangle(0, WF_TOP + a, 4, WF_TOP + b2, fill="#ff4a3d", outline="", tags="txm")
+                if b2 - a > 16:
+                    cv.create_text(7, WF_TOP + a + 7, text="TX", anchor="w", fill="#ff6b4a",
+                                   font=("Segoe UI", 8, "bold"), tags="txm")
+        cv.itemconfigure(self._wf_silent, state="normal" if silent else "hidden")
+        # trait rouge : bande occupée par le signal GMSK
+        b, fc = self.baud(), self.v_fc.get()
+        cv.coords(self._wf_band, (fc - 0.52 * b) / WF_FMAX * (cw - 1), WF_TOP - 4,
+                  (fc + 0.52 * b) / WF_FMAX * (cw - 1), WF_TOP - 4)
+
+    # ---------------------------------------------------------- disposition
+    def _style_panes(self):
+        i = 1 if ctk.get_appearance_mode() == "Dark" else 0
+        col = C_BORDER[i]
+        if getattr(self, "look_name", look.TXPIX) != look.TXPIX:
+            col = SASH_COL[i]                      # ambiance : séparateurs discrets (liseré trop vif)
+        for p in (getattr(self, "pmain", None), getattr(self, "pleft", None), getattr(self, "plists", None)):
+            if p is not None:
+                p.configure(bg=col)
+
+    def _save_layout(self):
+        try:
+            x = self.pmain.sash_coord(0)[0]
+            y = self.pleft.sash_coord(0)[1]
+            lx = self.plists.sash_coord(0)[0]
+            self.conf["layout"] = {"main": int(x), "stations": int(self.pleft.winfo_height() - y),
+                                   "lists": round(lx / max(1, self.plists.winfo_width()), 3)}
+        except (tk.TclError, IndexError):
+            pass
+
+    def _restore_layout(self, lay=None):
+        lay = lay or self.conf.get("layout") or LAYOUT0
+        try:
+            self.update_idletasks()
+            x = max(300, min(560, int(lay.get("main", LAYOUT0["main"]))))
+            self.pmain.sash_place(0, x, 0)
+            hh = self.pleft.winfo_height()
+            sh = max(110, min(hh - 110, int(lay.get("stations", LAYOUT0["stations"]))))
+            self.pleft.sash_place(0, 0, hh - sh)
+            self.update_idletasks()
+            lw = self.plists.winfo_width()
+            part = max(0.2, min(0.8, float(lay.get("lists", LAYOUT0["lists"]))))
+            self.plists.sash_place(0, max(80, min(lw - 80, int(lw * part))), 0)
+        except (tk.TclError, ValueError, TypeError):
+            pass
+
+    def reset_layout(self):
+        """Disposition d'origine (comme HFImage)."""
+        try:
+            self.state("normal")
+        except tk.TclError:
+            pass
+        self.geometry("1330x1010")
+        self.conf["layout"] = dict(LAYOUT0)
+        self.after(200, self._restore_layout)
+        self.save_conf()
+
+    def _set_icon(self):
+        """Icône de la fenêtre : le logo TxPix (fichier txpix.ico, aussi icône du .exe)."""
+        here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        ico = os.path.join(here, "txpix.ico")
+        try:
+            if sys.platform.startswith("win") and os.path.exists(ico):
+                self.iconbitmap(default=ico)      # aussi pour les fenêtres tkinter (QSL, site web…)
+                # les fenêtres CustomTkinter (carte, serveur…) remettraient leur propre icône :
+                # on leur donne la nôtre dès leur création
+                base_init = ctk.CTkToplevel.__init__
+                if not getattr(base_init, "_txpix", False):
+                    def init(tl, *a, **kw):
+                        base_init(tl, *a, **kw)
+                        try:
+                            tl.iconbitmap(ico)
+                        except Exception:
+                            pass
+                    init._txpix = True
+                    ctk.CTkToplevel.__init__ = init
+            else:
+                from PIL import ImageTk
+                self._icon = ImageTk.PhotoImage(draw_logo(64, "#2fbf71", bg="#14171c"))
+                self.iconphoto(True, self._icon)
+        except Exception:
+            pass
+
+    def on_close(self, destroy=True):
+        self._save_layout()
+        self.conf["win_geom"] = self.geometry()
+        self.stop_tx_flag.set()
+        self.deco._keep_save()                    # logo et images du PC gardés pour la prochaine fois
+        if self.rec_wav is not None:
+            self.toggle_record()
+        self.save_conf()
+        if self.in_stream is not None:
+            self.toggle_rx()
+        self._rig_close()
+        if destroy:
+            self.destroy()
+
+    def ui(self, fn, *a, **kw):
+        self.q.put(("call", (fn, (a, kw))))
+
+
+class ServerDialog(ctk.CTkToplevel):
+    """Réglages du serveur hybride (FTP + lien public), comme dans HFImage."""
+
+    def __init__(self, app):
+        super().__init__(app, fg_color=C_BG)
+        self.app = app
+        self.title("Serveur hybride")
+        self.transient(app)
+        self.resizable(False, False)
+        h = app.conf["hyb"]
+        self.v = {
+            "host": ctk.StringVar(value=h.get("host", "")),
+            "port": ctk.StringVar(value=str(h.get("port", 21))),
+            "user": ctk.StringVar(value=h.get("user", "")),
+            "pass": ctk.StringVar(value=hybrid.unprotect(h.get("pass", ""))),
+            "dir": ctk.StringVar(value=h.get("dir", "hfimage")),
+            "url": ctk.StringVar(value=h.get("url", "")),
+            "keep": ctk.StringVar(value=str(h.get("keep", 10))),
+        }
+        self.v_tls = tk.BooleanVar(value=bool(h.get("tls")))
+        c = card(self, "Serveur hybride (FTP)", C_ACCENT)
+        c.pack(padx=14, pady=14, fill="both")
+        g = ctk.CTkFrame(c, fg_color="transparent")
+        g.pack(padx=14, pady=8)
+        rows = [("Serveur FTP", "host", 280), ("Port", "port", 70), ("Identifiant", "user", 200),
+                ("Mot de passe", "pass", 200), ("Dossier sur le serveur", "dir", 200),
+                ("Lien public du dossier", "url", 360), ("Images gardées sur le serveur", "keep", 70)]
+        for r, (lbl, key, w) in enumerate(rows):
+            ctk.CTkLabel(g, text=lbl, text_color=C_MUTED).grid(row=r, column=0, sticky="w", pady=4)
+            ctk.CTkEntry(g, textvariable=self.v[key], width=w,
+                         show="•" if key == "pass" else "").grid(row=r, column=1, sticky="w", padx=12, pady=4)
+        ctk.CTkCheckBox(g, text="FTPS (chiffré)", variable=self.v_tls).grid(row=len(rows), column=1,
+                                                                            sticky="w", padx=12, pady=6)
+        ctk.CTkLabel(c, text="Dossier conseillé : « %s ». Si vous choisissez le dossier d'HFImage, les images\n"
+                             "vont dans son sous-dossier « %s » : celles d'HFImage ne sont jamais effacées.\n"
+                             "Le lien public doit être l'adresse web de ce dossier, assez courte pour la trame\n"
+                             "radio (environ 50 caractères). Le mot de passe est chiffré sur ce PC et n'est\n"
+                             "jamais émis par radio." % (SUBDIR, SUBDIR),
+                     text_color=C_MUTED, justify="left").pack(anchor="w", padx=14)
+        bf = ctk.CTkFrame(c, fg_color="transparent")
+        bf.pack(fill="x", padx=14, pady=12)
+        ctk.CTkButton(bf, text="Tester", width=100, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.test).pack(side="left")
+        ctk.CTkButton(bf, text="Annuler", width=100, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.destroy).pack(side="right")
+        ctk.CTkButton(bf, text="OK", width=100, command=self.ok).pack(side="right", padx=8)
+        self.res = ctk.CTkLabel(c, text="", wraplength=460, justify="left", text_color=C_MUTED)
+        self.res.pack(anchor="w", padx=14, pady=(0, 12))
+        self.after(100, self.grab_set)
+
+    def _values(self):
+        h = {k: v.get().strip() for k, v in self.v.items()}
+        h["port"] = int(h["port"] or 21)
+        h["keep"] = int(h["keep"] or 0)
+        h["tls"] = bool(self.v_tls.get())
+        h["pass"] = hybrid.protect(self.v["pass"].get())
+        return h
+
+    def ok(self):
+        try:
+            self.app.conf["hyb"] = self._values()
+        except ValueError:
+            messagebox.showerror("TxPix", "Port et nombre d'images : des nombres.", parent=self)
+            return
+        self.app.save_conf()
+        self.app._update_pills()
+        self.app.log("Serveur hybride : %s" % self.app.conf["hyb"]["host"])
+        self.destroy()
+
+    def test(self):
+        try:
+            old = self.app.conf["hyb"]
+            self.app.conf["hyb"] = self._values()
+            cfg = self.app.hyb_cfg()
+            self.app.conf["hyb"] = old
+        except ValueError:
+            return
+        if cfg["url"] and not hframe.url_fits(cfg["url"]):
+            self.res.configure(text="Lien public trop long pour la trame radio : %s\n"
+                                    "Raccourcissez le dossier (environ 50 caractères au plus)." % cfg["url"])
+            return
+        self.res.configure(text="Test en cours…")
+
+        def run():
+            try:
+                url, base = hybrid.test_server(cfg)
+                msg = "Serveur OK : dépôt FTP et lien public vérifiés.\nImages déposées dans « %s », lien %s" % (
+                    cfg["dir"] or "(racine)", base)
+            except Exception as e:
+                msg = "Échec : %s" % e
+            self.app.ui(self.res.configure, text=msg)
+            self.app.ui(self.app.log, "Test du serveur : " + msg)
+        threading.Thread(target=run, daemon=True).start()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--selftest":      # 0.33 : contrôle de la fabrication
+        import selftest
+        sys.exit(selftest.run(sys.argv[2]))
+    if len(sys.argv) >= 3 and sys.argv[1] == "--guitest":       # 0.33 : fenêtre ouverte puis fermée
+        import selftest
+        sys.exit(selftest.gui(App, sys.argv[2]))
+    App().mainloop()

@@ -1,0 +1,47 @@
+# Spécification PyInstaller de TxPix F4GOP : programme « en dossier » (démarrage rapide, 0.23)
+#   dist/TxPix_F4GOP/TxPix_F4GOP(.exe) + dist/TxPix_F4GOP/_internal/
+# - Windows (Python 3.12) ; sert aussi à la version Windows 7 / 8 (Python 3.8, CRT universelle embarquée)
+# - Linux (Ubuntu 22.04) : PortAudio du système embarqué
+import glob as _glob
+import os as _os
+import sys
+
+WIN = sys.platform.startswith("win")
+LEGACY = sys.version_info < (3, 9)
+_ucrt = [(f, '.') for f in _glob.glob('ucrt/*.dll')] if LEGACY else []
+_pa = []
+if not WIN:
+    _pa = [(p, '.') for p in ('/usr/lib/x86_64-linux-gnu/libportaudio.so.2', '/usr/lib/libportaudio.so.2')
+           if _os.path.exists(p)][:1]
+from PyInstaller.utils.hooks import collect_data_files
+MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg']   # modules de TxPix (src/*.py)
+_datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('LICENSE.txt', '.'),
+          ('LISEZMOI.txt', '.'), ('emoji/*.png', 'emoji')]
+_datas += collect_data_files('customtkinter') + collect_data_files('certifi')
+
+a = Analysis(['txpix.py'], pathex=['.'],
+             binaries=_ucrt + _pa,
+             datas=_datas,
+             hiddenimports=MODULES + ["PIL._tkinter_finder", "PIL.ImageTk", "serial.tools.list_ports",
+                                      "tkinter.colorchooser", "tkinter.simpledialog", "scipy.io.wavfile",
+                                      "scipy.ndimage", "scipy.signal"]
+                           + (["comtypes", "comtypes.client"] if WIN else []),
+             excludes=['matplotlib', 'pandas', 'IPython', 'pytest',
+                       'setuptools', 'pkg_resources', 'comtypes.test', 'scipy.optimize._highs'])
+
+
+def _keep(entry):
+    name = entry[0].replace('\\', '/')
+    if 'portaudio-binaries' in name and not name.endswith('libportaudio64bit.dll'):
+        return False                      # ARM, 32 bits et ASIO inutiles
+    if name.startswith(('_tcl_data/tzdata', '_tcl_data/msgs', '_tk_data/msgs', '_tk_data/images')):
+        return False
+    return True
+
+
+a.binaries = [b for b in a.binaries if _keep(b)]
+a.datas = [d for d in a.datas if _keep(d)]
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='TxPix_F4GOP', console=False, upx=False,
+          icon='txpix.ico' if WIN else None, strip=False)
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='TxPix_F4GOP')

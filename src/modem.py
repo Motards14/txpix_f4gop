@@ -1,0 +1,338 @@
+"""TxPix F4GOP - Modem GMSK audio pour la HF (SSB).
+
+Emission  : bits -> filtre gaussien (BT=0,5) -> modulation de frequence h=0,5
+            -> sous-porteuse audio (1500 Hz par defaut).
+Reception : retour en bande de base (10 echantillons par symbole), detection
+            differentielle (non coherente, resiste au fading), CAF, recherche
+            du mot de synchro, suivi d'horloge, Viterbi et CRC.
+            Tout se fait en flux continu (morceau par morceau).
+
+Une trame = mot de synchro (32 bits) + bloc code (taux 1/2, entrelace).
+Une seule vitesse : 250 bauds (environ 260 Hz de large), trame d'environ 5,5 s.
+"""
+import numpy as np
+from scipy.signal import firwin, butter, sosfilt, sosfilt_zi, lfilter
+from scipy.ndimage import maximum_filter1d
+
+import zlib
+
+from fec import (conv_encode, viterbi_decode, interleave, deinterleave, whiten,
+                 bytes_to_bits, bits_to_bytes, K)
+
+CRC_BYTES = 4                 # CRC-32 : evite les fausses trames dans le bruit
+
+
+def _crc(data):
+    return zlib.crc32(data).to_bytes(4, "big")
+
+FS = 12000                    # frequence d'echantillonnage interne (simulation)
+FC = 1500.0
+BT = 0.5                      # 0,5 : oeil bien plus ouvert en detection differentielle
+H = 0.5
+SPS_RX = 12                   # echantillons par symbole a la reception (12000 / 250 / 4)
+
+# vitesse -> octets par trame (contenu utile, hors CRC)
+BAUD = 250
+FRAME_BYTES = {250: 80}       # une trame = une annonce hybride
+BAUDS = (250,)
+
+SYNC_WORD = 0x1ACFFC1D        # mot de synchro CCSDS, bonne autocorrelation
+SYNC_BITS = np.array([(SYNC_WORD >> (31 - i)) & 1 for i in range(32)], dtype=np.int64)
+SYNC_NRZ = 2.0 * SYNC_BITS - 1.0
+NSYNC = len(SYNC_BITS)
+
+PREAMBLE_SYMBOLS = 24         # bits pseudo-aleatoires apres la trille
+TAIL_SYMBOLS = 8
+
+
+def coded_bits(baud):
+    return 2 * ((FRAME_BYTES[baud] + CRC_BYTES) * 8 + K - 1)
+
+
+def frame_symbols(baud):
+    return NSYNC + coded_bits(baud)
+
+
+def frame_seconds(baud):
+    return frame_symbols(baud) / baud
+
+
+def net_rate(baud, data_overhead=3):
+    """Octets d'image par seconde (hors en-tete de bloc)."""
+    return (FRAME_BYTES[baud] - data_overhead) / frame_seconds(baud)
+
+
+def freq_search_offsets(baud):
+    """Decalages essayes en reception : la CAF couvre +-baud/4 (+-62 Hz) ;
+    trois canaux decales de baud/2 couvrent +-190 Hz."""
+    return [-baud / 2.0, 0.0, baud / 2.0]
+
+
+# ----------------------------------------------------------------- emission
+
+def _gauss_taps(sps):
+    sigma = np.sqrt(np.log(2)) / (2 * np.pi * BT)        # en periodes symbole
+    t = np.arange(-2 * sps, 2 * sps + 1) / sps
+    g = np.exp(-t ** 2 / (2 * sigma ** 2))
+    return g / g.sum()
+
+
+def encode_frame(payload: bytes, baud):
+    nb = FRAME_BYTES[baud]
+    if len(payload) != nb:
+        raise ValueError("une trame a %d bauds contient %d octets" % (baud, nb))
+    data = payload + _crc(payload)
+    bits = whiten(bytes_to_bits(data))
+    coded = interleave(conv_encode(bits))
+    return np.concatenate([SYNC_BITS, coded])
+
+
+TRILL_SYMBOLS = 276           # 1,1 s de « trille » au début, comme EZ Pix
+
+
+def transmission_bits(payloads, baud):
+    """Trille (bits alternés) + courte séquence pseudo-aléatoire + trames + queue."""
+    prbs = np.random.RandomState(0x4F50).randint(0, 2, PREAMBLE_SYMBOLS + TAIL_SYMBOLS)
+    trill = np.arange(TRILL_SYMBOLS) & 1
+    parts = [trill, prbs[:PREAMBLE_SYMBOLS]] + [encode_frame(p, baud) for p in payloads]
+    parts.append(prbs[PREAMBLE_SYMBOLS:])
+    return np.concatenate(parts)
+
+
+class TxStream:
+    """Fabrique le signal audio morceau par morceau (pas besoin de tout
+    garder en memoire pour une emission longue). Rapide a toute frequence
+    d'echantillonnage : chaque echantillon ne depend que de 6 symboles."""
+
+    def __init__(self, bits, baud, fc=FC, fs=FS, amplitude=0.7):
+        self.sps = fs // baud
+        self.bits = np.asarray(bits)
+        self.nrz = 2.0 * self.bits - 1.0
+        self.fs, self.fc, self.amp = fs, fc, amplitude
+        self.pulse = np.convolve(np.ones(self.sps), _gauss_taps(self.sps))   # 5*sps
+        self.total = len(self.bits) * self.sps
+        self.pos = 0
+        self.phase = 0.0
+        self.ramp = int(0.005 * fs)
+
+    def remaining(self):
+        return self.total - self.pos
+
+    def _phase_chunk(self, n):
+        n = min(n, self.total - self.pos)
+        a, b = self.pos, self.pos + n
+        t = np.arange(a, b)
+        k0 = t // self.sps
+        freq = np.zeros(n)
+        for j in range(-3, 3):
+            k = k0 + j
+            u = t - k * self.sps + 2 * self.sps
+            ok = (k >= 0) & (k < len(self.nrz)) & (u >= 0) & (u < len(self.pulse))
+            freq[ok] += self.nrz[k[ok]] * self.pulse[u[ok]]
+        ph = self.phase + np.cumsum(np.pi * H * freq / self.sps)
+        self.phase = ph[-1] % (2 * np.pi)
+        env = np.full(n, self.amp)
+        r = self.ramp
+        if a < r:
+            m = t < r
+            env[m] *= 0.5 - 0.5 * np.cos(np.pi * t[m] / r)
+        if b > self.total - r:
+            m = t >= self.total - r
+            env[m] *= 0.5 - 0.5 * np.cos(np.pi * (self.total - t[m]) / r)
+        self.pos = b
+        return t, ph, env
+
+    def read(self, n):
+        """Signal audio reel."""
+        t, ph, env = self._phase_chunk(n) if self.remaining() > 0 else (None, None, None)
+        if t is None:
+            return np.zeros(0)
+        return env * np.cos(2 * np.pi * self.fc * t / self.fs + ph)
+
+    def read_analytic(self, n):
+        """Signal analytique (pour le simulateur de canal)."""
+        t, ph, env = self._phase_chunk(n) if self.remaining() > 0 else (None, None, None)
+        if t is None:
+            return np.zeros(0, complex)
+        return env * np.exp(1j * (2 * np.pi * self.fc * t / self.fs + ph))
+
+
+def modulate(payloads, baud, fc=FC, fs=FS, amplitude=0.7):
+    tx = TxStream(transmission_bits(payloads, baud), baud, fc, fs, amplitude)
+    return tx.read(tx.total)
+
+
+# ---------------------------------------------------------------- reception
+
+class Downconverter:
+    """Audio 12 kHz -> bande de base complexe a 10 echantillons/symbole,
+    avec etat : on peut lui donner le signal par morceaux."""
+
+    def __init__(self, baud, fc):
+        self.dec = FS // (SPS_RX * baud)
+        self.fc = fc
+        self.ph = 0.0
+        self.sos = butter(6, min(0.45 * FS / self.dec, 2.0 * baud + 100), fs=FS, output="sos")
+        self.zi1 = sosfilt_zi(self.sos).astype(complex) * 0
+        self.taps = firwin(8 * SPS_RX + 1, 0.6 * baud, fs=SPS_RX * baud)
+        self.zi2 = np.zeros(len(self.taps) - 1, complex)
+        self.phase_idx = 0                         # position dans la decimation
+
+    def process(self, audio):
+        w = 2 * np.pi * self.fc / FS
+        ph = self.ph + w * np.arange(len(audio))
+        self.ph = (self.ph + w * len(audio)) % (2 * np.pi)
+        z = 2.0 * audio * np.exp(-1j * ph)
+        if self.dec > 1:
+            z, self.zi1 = sosfilt(self.sos, z, zi=self.zi1)
+            start = (-self.phase_idx) % self.dec
+            z_dec = z[start::self.dec]
+            self.phase_idx = (self.phase_idx + len(audio)) % self.dec
+            z = z_dec
+        z, self.zi2 = lfilter(self.taps, 1.0, z, zi=self.zi2)
+        return z
+
+
+def _afc_phase(d):
+    """Rotation par symbole due au decalage de frequence (donnees +-pi/2 retirees)."""
+    return np.angle(-np.sum(d ** 2 / (np.abs(d) + 1e-12))) / 2
+
+
+def _decode_soft(soft, baud):
+    coded = soft[NSYNC:]
+    coded = np.clip(coded / (np.mean(np.abs(coded)) + 1e-12), -4, 4)
+    bits = viterbi_decode(deinterleave(coded))
+    data = bits_to_bytes(whiten(bits))
+    nb = FRAME_BYTES[baud]
+    payload, rx_crc = data[:nb], data[nb:nb + CRC_BYTES]
+    return payload if _crc(payload) == rx_crc else None
+
+
+def _sample_with_tracking(d, n0, nsym, phi):
+    """Valeurs souples d'une trame en suivant l'horloge (fenetres de 64 symboles)."""
+    sps = SPS_RX
+    rot = np.exp(-1j * phi)
+    out = np.empty(nsym)
+    offset = 0
+    for k0 in range(0, nsym, 64):
+        k = np.arange(k0, min(k0 + 64, nsym))
+        if k0 > 0:
+            e = {}
+            for delta in (-1, 0, 1):
+                idx = (n0 + k * sps + offset + delta).clip(0, len(d) - 1)
+                e[delta] = np.sum(np.abs((d[idx] * rot).imag))
+            best = max(e, key=e.get)
+            if best != 0 and e[best] > 1.03 * e[0]:
+                offset += best
+        idx = (n0 + k * sps + offset).clip(0, len(d) - 1)
+        v = d[idx] * rot
+        out[k] = v.imag / (np.mean(np.abs(v)) + 1e-12)
+    return out
+
+
+class _Channel:
+    """Un canal de reception, centre sur fc + decalage."""
+
+    def __init__(self, baud, fc):
+        self.baud = baud
+        self.dc = Downconverter(baud, fc)
+        self.buf = np.zeros(0, complex)
+        self.base = 0             # indice absolu du premier echantillon de buf
+        self.searched = 0         # indice absolu jusqu'ou la synchro a ete cherchee
+        self.flen = frame_symbols(baud) * SPS_RX
+
+
+class StreamDemod:
+    """Demodulateur en flux : feed(audio 12 kHz) -> liste de trames decodees.
+
+    Chaque trame : dict(payload, time (s), freq_offset (Hz), corr)."""
+
+    def __init__(self, baud, fc=FC, threshold=0.2):
+        self.baud, self.fc, self.threshold = baud, fc, threshold
+        self.chans = [(off, _Channel(baud, fc + off)) for off in freq_search_offsets(baud)]
+        self.recent = []          # (temps, payload) pour eliminer les doublons
+        self.last_sync = 0.0
+
+    def feed(self, audio):
+        found = []
+        for off, ch in self.chans:
+            ch.buf = np.concatenate([ch.buf, ch.dc.process(np.asarray(audio, float))])
+            found += self._search(ch, off)
+        found.sort(key=lambda r: r["time"])
+        out = []
+        for r in found:
+            if any(abs(r["time"] - t) < 1.0 and r["payload"] == p for t, p in self.recent):
+                continue
+            self.recent.append((r["time"], r["payload"]))
+            out.append(r)
+        self.recent = self.recent[-50:]
+        return out
+
+    def flush(self, seconds=None):
+        """Fin de reception : pousse du silence pour vider les filtres."""
+        n = int((seconds or 1.0 + 20.0 / self.baud) * FS)
+        return self.feed(np.zeros(n))
+
+    def _search(self, ch, off):
+        sps, flen = SPS_RX, ch.flen
+        span = NSYNC * sps
+        buf = ch.buf
+        last_start = ch.base + len(buf) - flen - 2 * sps     # derniere position decodable
+        if last_start <= ch.searched:
+            return []
+        d = np.zeros(len(buf), complex)
+        d[sps:] = buf[sps:] * np.conj(buf[:-sps])
+        lo = max(ch.searched - ch.base, sps)
+        hi = last_start - ch.base
+        phi_c = _afc_phase(d[lo: hi + flen])
+        s = (d * np.exp(-1j * phi_c)).imag
+        L = hi - lo + 1
+        num = np.zeros(L)
+        den = np.zeros(L)
+        for k in range(NSYNC):
+            seg = s[lo + k * sps: lo + k * sps + L]
+            num += SYNC_NRZ[k] * seg
+            den += np.abs(seg)
+        corr = num / (den + 1e-9)
+        if len(corr) and corr.max() > 0.6:        # mot de synchro vu (voyant « Sync »)
+            import time as _t
+            self.last_sync = _t.time()
+        locmax = corr == maximum_filter1d(corr, size=16 * sps + 1)
+        cand = np.where(locmax & (corr > self.threshold))[0]
+        cand = cand[np.argsort(-corr[cand])][: 4 * (L // flen + 1)]
+        results, taken = [], []
+        for c in cand:
+            n0 = lo + c
+            if any(abs(n0 - p) < flen - 8 * sps for p in taken):
+                continue
+            phi = _afc_phase(d[n0:n0 + flen])
+            soft = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi)
+            payload = _decode_soft(soft, self.baud)
+            if payload is None:
+                continue
+            taken.append(n0)
+            results.append({
+                "payload": payload,
+                "time": (ch.base + n0) / (SPS_RX * self.baud),
+                "freq_offset": off + phi * self.baud / (2 * np.pi),
+                "corr": float(corr[c]),
+            })
+        ch.searched = last_start + 1
+        # on garde une trame + marge pour la recherche suivante
+        keep = flen + span + 4 * sps
+        if len(buf) > keep:
+            cut = len(buf) - keep
+            ch.buf = buf[cut:]
+            ch.base += cut
+        return results
+
+
+def demodulate(audio, baud, fc=FC, chunk_s=1.0):
+    """Decodage d'un enregistrement complet (passe par le flux)."""
+    sd = StreamDemod(baud, fc)
+    out = []
+    step = int(chunk_s * FS)
+    for i in range(0, len(audio), step):
+        out += sd.feed(audio[i:i + step])
+    out += sd.flush()
+    return out
