@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.39 — renvoyer une image
+- « 30 dernières RX » : clic droit → **Renvoyer cette image en TX** : l'image reçue devient
+  l'image à émettre, entière et telle quelle (GIF animé compris), sous votre indicatif.
+- « 30 dernières TX » : nouveau menu du clic droit : **Renvoyer cette image en TX** (une station
+  l'a ratée) et **Afficher**.
+
 ## Version 0.38 — carte au premier plan, carte animée à envoyer
 - La carte des Rx OK s'ouvre au premier plan (et revient devant si on reclique sur « Carte »).
 - Bouton **Coller en TX** dans la carte : la carte animée (arcs vers chaque station, points qui

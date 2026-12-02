@@ -383,6 +383,8 @@ ROWS = [
     ('Cartes son : {0} sortie(s), {1} entrée(s)', 'Sound cards: {0} output(s), {1} input(s)', 'Soundkarten: {0} Ausgang/Ausgänge, {1} Eingang/Eingänge', 'Tarjetas de sonido: {0} salida(s), {1} entrada(s)', 'Schede audio: {0} uscita/e, {1} ingresso/i', '声卡：{0} 个输出，{1} 个输入', 'Звуковые карты: выходов {0}, входов {1}'),
     ('Tonalité de test 1 kHz (2 s) sur {0}', '1 kHz test tone (2 s) on {0}', '1-kHz-Testton (2 s) auf {0}', 'Tono de prueba de 1 kHz (2 s) en {0}', 'Tono di prova 1 kHz (2 s) su {0}', '在 {0} 上播放 1 kHz 测试音（2 秒）', 'Тестовый тон 1 кГц (2 с) на {0}'),
     ('Coller en TX', 'Paste to TX', 'In TX einfügen', 'Pegar en TX', 'Incolla in TX', '粘贴到发射', 'Вставить в TX'),
+    ('Renvoyer cette image en TX', 'Resend this image (TX)', 'Dieses Bild erneut senden (TX)', 'Reenviar esta imagen (TX)', 'Rinvia questa immagine (TX)', '重新发送此图片（TX）', 'Отправить это изображение снова (TX)'),
+    ('Image à renvoyer : {0}', 'Image to resend: {0}', 'Erneut zu sendendes Bild: {0}', 'Imagen para reenviar: {0}', 'Immagine da rinviare: {0}', '待重发图片：{0}', 'Изображение для повторной отправки: {0}'),
     ("Fermer TxPix ?", "Close TxPix?", "TxPix schließen?", "¿Cerrar TxPix?", "Chiudere TxPix?", "关闭 TxPix？", "Закрыть TxPix?"),
     ("Émission en cours : l'arrêter et fermer TxPix ?", "Transmitting: stop and close TxPix?", "Sendung läuft: abbrechen und TxPix schließen?", "Emisión en curso: ¿detenerla y cerrar TxPix?", "Trasmissione in corso: fermarla e chiudere TxPix?", "正在发射：停止并关闭 TxPix？", "Идёт передача: остановить и закрыть TxPix?"),
     ("Demander avant de fermer", "Ask before closing", "Vor dem Schließen fragen", "Preguntar antes de cerrar", "Chiedere prima di chiudere", "关闭前询问", "Спрашивать перед закрытием"),

@@ -62,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.38"
+VERSION = "0.39"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1613,17 +1613,36 @@ class App(ctk.CTk):
             bt.pack(padx=4, pady=(4, 0))
             if g.folder == RX_DIR:                # 0.24 : comme la galerie d'HFImage
                 bt.bind("<Button-3>", lambda e, q=path: self._grid_menu(e, q))
+            else:                                 # 0.39 : 30 dernières TX
+                bt.bind("<Button-3>", lambda e, q=path, f=g.folder: self._grid_menu_tx(e, q, f))
             ctk.CTkLabel(cell, text="%s  ·  %s" % (os.path.basename(path).split("_")[0], time.strftime(
                 "%d/%m %H:%M", time.localtime(os.path.getmtime(path)))), text_color=C_MUTED,
                 font=ctk.CTkFont(size=11)).pack(pady=(0, 4))
 
     def _grid_menu(self, ev, path):
         m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Renvoyer cette image en TX", command=lambda: self.resend_image(path))   # 0.39
+        m.add_separator()
         m.add_command(label="Répondre avec cette image", command=lambda: self.deco.set_pip(path))
         m.add_command(label="Ajouter cette image à mon image TX", command=lambda: self.deco.set_pip(path, add=True))
         m.add_separator()
         m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, RX_DIR))
         m.tk_popup(ev.x_root, ev.y_root)
+
+    def _grid_menu_tx(self, ev, path, folder):
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Renvoyer cette image en TX", command=lambda: self.resend_image(path))
+        m.add_separator()
+        m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, folder))
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def resend_image(self, path):
+        """0.39 : l'image (reçue ou déjà envoyée) devient l'image à émettre, entière et telle quelle
+        (GIF animé compris) ; elle repartira sous notre indicatif."""
+        if self.tx_busy:
+            return
+        self.load_image(path)
+        self.log(tr("Image à renvoyer : {0}").format(os.path.basename(path)))
 
     def _open_from_grid(self, path, folder):
         if folder == RX_DIR:
