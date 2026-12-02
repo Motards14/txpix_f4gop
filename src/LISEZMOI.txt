@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.35
+TxPix F4GOP  -  version 0.37
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -36,6 +36,11 @@ locator, fréquence, état). Elles apparaissent en tête de la liste Stations (�
 émission), dans le voyant « … en ligne » en haut et sur la carte. Une image bien reçue envoie aussi
 le Rx OK par Internet. Réglages → « Internet : stations en ligne » pour couper ou changer de serveur.
 Fenêtre Réception : la barre sous la fenêtre règle sa hauteur ; la vignette grandit avec.
+
+Coupe-QRM à la réception (0.37) : Réglages → Carte son. Enlève les porteuses, birdies et la CW
+qui tombent sur la trame, et tout ce qui est hors de la bande. Sans QRM, il ne change rien.
+« Actualiser » relit les cartes son (câble USB branché après l'ouverture) ; « Tester la sortie
+(1 kHz) » envoie 2 s de tonalité au poste sans passer en émission.
 
 Principe
 - Émission : l'image (grande taille possible) est déposée par FTP sur votre site,

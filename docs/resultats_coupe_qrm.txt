@@ -1,0 +1,26 @@
+Banc d'essai du coupe-QRM (TxPix 0.37) : python docs/banc_coupe_qrm.py 20
+
+=== AWGN, S/N +3 dB, 20 essais ===
+  aucun QRM                              sans filtre 100 %   avec filtre 100 %
+  porteuse dans la bande, même niveau    sans filtre  40 %   avec filtre  65 %
+  porteuse dans la bande, +10 dB         sans filtre   0 %   avec filtre  95 %
+  deux « birdies » +6 dB                 sans filtre   0 %   avec filtre  95 %
+  CW manipulée +6 dB                     sans filtre  10 %   avec filtre  65 %
+  RTTY (170 Hz) même niveau              sans filtre  45 %   avec filtre  45 %
+  BLU juste à côté +20 dB                sans filtre 100 %   avec filtre 100 %
+=== Moyen (ITU Moderate), S/N +9 dB, 20 essais ===
+  aucun QRM                              sans filtre  90 %   avec filtre  90 %
+  porteuse dans la bande, même niveau    sans filtre  25 %   avec filtre  80 %
+  porteuse dans la bande, +10 dB         sans filtre   0 %   avec filtre  80 %
+  deux « birdies » +6 dB                 sans filtre   0 %   avec filtre  85 %
+  CW manipulée +6 dB                     sans filtre  10 %   avec filtre  25 %
+  RTTY (170 Hz) même niveau              sans filtre  25 %   avec filtre  30 %
+  BLU juste à côté +20 dB                sans filtre  90 %   avec filtre  90 %
+
+Sans QRM, près du seuil de décodage (20 essais) :
+AWGN                 S/N  -6 : sans  35 %  avec  35 %
+AWGN                 S/N  -3 : sans  90 %  avec  90 %
+AWGN                 S/N  +0 : sans 100 %  avec 100 %
+Mauvais (ITU Poor)   S/N  +3 : sans  40 %  avec  35 %
+Mauvais (ITU Poor)   S/N  +6 : sans  50 %  avec  50 %
+Mauvais (ITU Poor)   S/N  +9 : sans  50 %  avec  50 %

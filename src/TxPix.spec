@@ -14,7 +14,7 @@ if not WIN:
     _pa = [(p, '.') for p in ('/usr/lib/x86_64-linux-gnu/libportaudio.so.2', '/usr/lib/libportaudio.so.2')
            if _os.path.exists(p)][:1]
 from PyInstaller.utils.hooks import collect_data_files
-MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg']   # modules de TxPix (src/*.py)
+MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg']   # modules de TxPix (src/*.py)
 _datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('LICENSE.txt', '.'),
           ('LISEZMOI.txt', '.'), ('emoji/*.png', 'emoji')]
 _datas += collect_data_files('customtkinter') + collect_data_files('certifi')

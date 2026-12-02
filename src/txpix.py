@@ -48,6 +48,7 @@ import translate
 import webbrowser
 import datadir
 import presence
+import qrmfilter
 import updater
 from lang import tr
 import imgfmt
@@ -61,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.36"
+VERSION = "0.37"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -273,6 +274,7 @@ def apply_look(conf):
 DEFAULT_CONF = {
     "callsign": "", "fc": 1500, "out_dev": "", "in_dev": "", "level": 0.3,
     "repeats": 1, "size": "1280 px", "quality": 80, "auto_rx": True, "appearance": "Sombre",
+    "qrm_filter": True,                                                 # 0.37 : coupe-QRM
     "net_on": True, "net_host": presence.DEFAULT_HOST, "net_port": presence.DEFAULT_PORT,   # 0.35
     "dials": DIALS, "dial": "7,058", "auto_rxok": False, "txt_inclus": False, "wait_free": True,
     "msg": "", "locator": "", "wf_contrast": "Normal",
@@ -2065,51 +2067,49 @@ class App(ctk.CTk):
         g = ctk.CTkFrame(st, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 14))
         ctk.CTkLabel(g, text="Indicatif", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        cf = ctk.CTkFrame(g, fg_color="transparent")
-        cf.grid(row=0, column=1, columnspan=2, sticky="w", padx=12)
-        e = ctk.CTkEntry(cf, textvariable=self.v_call, width=120)
-        e.pack(side="left")
+        e = ctk.CTkEntry(g, textvariable=self.v_call, width=140)
+        e.grid(row=0, column=1, sticky="w", padx=12)
         e.bind("<FocusOut>", lambda ev: (self.save_conf(), self._update_pills()))
-        ctk.CTkLabel(cf, text="Prénom", text_color=C_MUTED).pack(side="left", padx=(14, 6))   # 0.36
-        en = ctk.CTkEntry(cf, textvariable=self.v_opname, width=100)
-        en.pack(side="left")
+        ctk.CTkLabel(g, text="Prénom", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)   # 0.36
+        en = ctk.CTkEntry(g, textvariable=self.v_opname, width=140)
+        en.grid(row=1, column=1, sticky="w", padx=12)
         en.bind("<FocusOut>", lambda ev: (self.save_conf(), self._net_last_reset()))
-        ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
+        ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
         self.lb_fc = ctk.CTkLabel(g, text="%d Hz" % self.v_fc.get(), width=80)
-        fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=180, command=self._fc_moved)
-        fs.grid(row=1, column=1, sticky="w", padx=12)
+        fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=150, command=self._fc_moved)
+        fs.grid(row=2, column=1, sticky="w", padx=12)
         fs.set(self.v_fc.get())
         self.fc_slider = fs
-        self.lb_fc.grid(row=1, column=2)
-        ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=4, column=0, sticky="w", pady=6)
+        self.lb_fc.grid(row=2, column=2)
+        ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=8, column=0, sticky="w", pady=6)
         el = ctk.CTkEntry(g, textvariable=self.v_loc, width=100)
-        el.grid(row=4, column=1, sticky="w", padx=12)
+        el.grid(row=8, column=1, sticky="w", padx=12)
         el.bind("<FocusOut>", lambda ev: self.save_conf())
-        ctk.CTkLabel(g, text="Contraste de la cascade", text_color=C_MUTED).grid(row=6, column=0, sticky="w", pady=6)
+        ctk.CTkLabel(g, text="Contraste de la cascade", text_color=C_MUTED).grid(row=12, column=0, sticky="w", pady=6)
         wfc = ["Faible", "Normal", "Fort"]
         ctk.CTkSegmentedButton(g, values=[tr(x) for x in wfc], variable=self.v_wfc,
                                command=lambda v: (self.conf.update(wf_contrast=lang.back(v, wfc)), self.save_conf(),
-                                                  self._draw_wf())).grid(row=6, column=1, sticky="w", padx=12)
+                                                  self._draw_wf())).grid(row=12, column=1, sticky="w", padx=12)
         ctk.CTkButton(g, text="Disposition d'origine", width=160, fg_color=C_CARD2, text_color=C_TEXT,
-                      hover_color=C_BORDER, command=self.reset_layout).grid(row=7, column=1, sticky="w",
+                      hover_color=C_BORDER, command=self.reset_layout).grid(row=14, column=1, sticky="w",
                                                                            padx=12, pady=6)
         ctk.CTkSwitch(g, text="Traduire les messages reçus", variable=self.v_mtr,
                       command=lambda: (self.conf.update(msg_translate=bool(self.v_mtr.get())), self.save_conf())
-                      ).grid(row=8, column=1, sticky="w", padx=12, pady=(0, 6))
+                      ).grid(row=16, column=1, sticky="w", padx=12, pady=(0, 6))
         self.v_confclose = tk.BooleanVar(value=bool(self.conf.get("confirm_close", True)))
         ctk.CTkSwitch(g, text="Demander avant de fermer", variable=self.v_confclose,
                       command=lambda: (self.conf.update(confirm_close=bool(self.v_confclose.get())),
-                                       self.save_conf())).grid(row=9, column=1, sticky="w", padx=12, pady=(0, 6))
-        ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=5, column=0, sticky="w", pady=6)
+                                       self.save_conf())).grid(row=18, column=1, sticky="w", padx=12, pady=(0, 6))
+        ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=10, column=0, sticky="w", pady=6)
         ctk.CTkSegmentedButton(g, values=["1×", "2×", "3×"], variable=self.v_rep,
-                               command=lambda v: self._update_preview()).grid(row=5, column=1, sticky="w", padx=12)
-        ctk.CTkLabel(g, text="Qualité JPEG", text_color=C_MUTED).grid(row=3, column=0, sticky="w", pady=6)
+                               command=lambda v: self._update_preview()).grid(row=10, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Qualité JPEG", text_color=C_MUTED).grid(row=6, column=0, sticky="w", pady=6)
         ctk.CTkOptionMenu(g, values=QUALITIES, variable=self.v_qual, width=80,
-                          command=lambda v: self._update_preview()).grid(row=3, column=1, sticky="w", padx=12)
-        ctk.CTkLabel(g, text="Sombre / clair", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
+                          command=lambda v: self._update_preview()).grid(row=6, column=1, sticky="w", padx=12)
+        ctk.CTkLabel(g, text="Sombre / clair", text_color=C_MUTED).grid(row=4, column=0, sticky="w", pady=6)
         sb = ctk.CTkSegmentedButton(g, values=[tr("Sombre"), tr("Clair")], variable=self.v_app,
                                     command=lambda v: self._appearance(lang.back(v, ("Sombre", "Clair"))))
-        sb.grid(row=2, column=1, sticky="w", padx=12)
+        sb.grid(row=4, column=1, sticky="w", padx=12)
         if self.look_name != look.TXPIX:
             sb.configure(state="disabled")         # l'ambiance choisie décide (Réglages → Apparence)
 
@@ -2119,22 +2119,39 @@ class App(ctk.CTk):
         g.pack(fill="x", padx=14, pady=(4, 14))
         outs, ins = self._dev_lists
         ctk.CTkLabel(g, text="Sortie vers le poste", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        ctk.CTkOptionMenu(g, values=outs or ["(aucune)"], variable=self.v_out, width=300,
-                          dynamic_resizing=False, command=lambda v: self.save_conf()).grid(
-            row=0, column=1, sticky="w", padx=12)
+        self.om_out = ctk.CTkOptionMenu(g, values=outs or ["(aucune)"], variable=self.v_out, width=300,
+                                        dynamic_resizing=False, command=lambda v: self.save_conf())
+        self.om_out.grid(row=0, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Entrée depuis le poste", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
-        ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
-                          dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx())).grid(
-            row=1, column=1, sticky="w", padx=12)
+        self.om_in = ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
+                                       dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx()))
+        self.om_in.grid(row=1, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Niveau d'émission", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
         ctk.CTkSlider(g, from_=0.02, to=0.9, variable=self.v_lvl, width=300,
                       command=lambda v: self.save_conf()).grid(row=2, column=1, sticky="w", padx=12)
+        # 0.37 : comme HFImage
+        bf = ctk.CTkFrame(g, fg_color="transparent")
+        bf.grid(row=3, column=1, sticky="w", padx=12, pady=(2, 0))
+        ctk.CTkButton(bf, text="Actualiser", width=100, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=self.rescan_audio).pack(side="left")
+        ctk.CTkButton(bf, text="Tester la sortie (1 kHz)", width=170, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.test_audio).pack(side="left", padx=8)
+        ctk.CTkLabel(g, text="Kenwood : « Haut-parleurs (USB Audio CODEC) » et\n"
+                             "« Microphone (USB Audio CODEC) », de préférence en [MME].\n"
+                             "Réglez le niveau pour que l'ALC ne bouge pas.",
+                     text_color=C_MUTED, justify="left", font=ctk.CTkFont(size=11), wraplength=300).grid(
+            row=4, column=1, sticky="w", padx=12, pady=(4, 2))
+        self.v_qrm = tk.BooleanVar(value=bool(self.conf.get("qrm_filter", True)))
+        ctk.CTkCheckBox(g, text="Coupe-QRM à la réception (porteuses, CW, RTTY, signaux voisins)",
+                        variable=self.v_qrm, command=self._qrm_toggled).grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(6, 4))
         ctk.CTkSwitch(g, text="Écoute automatique au lancement", variable=self.v_auto,
-                      command=self.save_conf).grid(row=3, column=1, sticky="w", padx=12, pady=6)
+                      command=self.save_conf).grid(row=6, column=1, sticky="w", padx=12, pady=6)
         ctk.CTkSwitch(g, text="Envoyer le Rx OK automatiquement", variable=self.v_autook,
-                      command=self.save_conf).grid(row=4, column=1, sticky="w", padx=12, pady=(6, 0))
+                      command=self.save_conf).grid(row=7, column=1, sticky="w", padx=12, pady=(6, 0))
         ctk.CTkLabel(g, text="émission sans opérateur : vérifiez que c'est autorisé chez vous",
-                     text_color=C_WARN, font=ctk.CTkFont(size=11)).grid(row=5, column=1, sticky="w", padx=12)
+                     text_color=C_WARN, font=ctk.CTkFont(size=11), wraplength=300, justify="left").grid(
+            row=8, column=1, sticky="w", padx=12)
 
         rg = card(p, "Poste radio (CAT / PTT)", C_ACCENT)
         rg.grid(row=1, column=0, sticky="nsew", padx=(0, 7))
@@ -2669,6 +2686,54 @@ class App(ctk.CTk):
         except Exception:
             pass
         return res
+
+    # ------------------------------------------------- 0.37 : carte son (comme HFImage)
+    def _qrm_toggled(self):
+        self.conf["qrm_filter"] = bool(self.v_qrm.get())
+        self.save_conf()
+        self.log(tr("Coupe-QRM à la réception : {0}").format(tr("marche") if self.conf["qrm_filter"] else tr("arrêt")))
+
+    def rescan_audio(self):
+        """Relit la liste des cartes son (câble USB du poste branché après l'ouverture de TxPix)."""
+        if self.tx_busy or sd is None:
+            return
+        was = self.in_stream is not None
+        if was:
+            self.toggle_rx()
+        try:
+            sd._terminate()
+            sd._initialize()
+        except Exception as e:
+            self.log("Cartes son : %s" % e)
+        outs, ins = self._devices(True), self._devices(False)
+        self._dev_lists = (outs, ins)
+        self.v_out.set(self._pick_dev(outs, self.v_out.get(), True))
+        self.v_in.set(self._pick_dev(ins, self.v_in.get(), False))
+        if hasattr(self, "om_out"):
+            self.om_out.configure(values=outs or ["(aucune)"])
+            self.om_in.configure(values=ins or ["(aucune)"])
+        self.save_conf()
+        self.log(tr("Cartes son : {0} sortie(s), {1} entrée(s)").format(len(outs), len(ins)))
+        if was:
+            self.after(300, self.toggle_rx)
+
+    def test_audio(self):
+        """Tonalité 1 kHz de 2 s sur la sortie choisie, au niveau d'émission, sans PTT (comme HFImage)."""
+        if sd is None or self.tx_busy:
+            return
+        if not self.v_out.get():
+            messagebox.showinfo("TxPix", tr("Choisissez d'abord la sortie audio."))
+            return
+        lvl = float(self.v_lvl.get())
+        n = int(2.0 * FS_CARD)
+        t = np.arange(n) / FS_CARD
+        env = np.minimum(1.0, np.minimum(t, t[::-1]) / 0.01)
+        sig = (lvl * env * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+        try:
+            sd.play(sig, FS_CARD, device=self._dev_index(self.v_out.get()))
+            self.log(tr("Tonalité de test 1 kHz (2 s) sur {0}").format(self.v_out.get()))
+        except Exception as e:
+            messagebox.showerror("TxPix", tr("Sortie audio impossible :") + "\n%s" % e)
 
     def _pick_dev(self, lst, saved, out):
         if saved:
@@ -3897,12 +3962,15 @@ class App(ctk.CTk):
         def run(a, fc):
             demod = modem.StreamDemod(self.baud(), fc)
             wf = Waterfall()
+            qf = qrmfilter.QrmFilter(fc) if self.conf.get("qrm_filter", True) else None    # 0.37
+            if qf is not None:
+                a = np.concatenate([a, np.zeros(qf.BLOCK + 2 * qf.CTX)])
             n = 0
             step = int(2 * modem.FS)
             for i in range(0, len(a), step):
                 chunk = a[i:i + step]
                 wf.rows(chunk)
-                for fr in demod.feed(chunk):
+                for fr in demod.feed(qf.process(chunk) if qf is not None else chunk):
                     n += 1
                     self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(self.baud())))
             for fr in demod.flush():
@@ -4064,6 +4132,7 @@ class App(ctk.CTk):
 
     def _rx_worker(self, raw, baud, fc, stop):
         dec = Decim48to12()
+        qf = None
         demod = modem.StreamDemod(baud, fc)
         self.rx_demod = demod
         wf = Waterfall()
@@ -4109,7 +4178,12 @@ class App(ctk.CTk):
                 self.q.put(("wf", rows))
             self.rx_wf = wf
             try:
-                for fr in demod.feed(a):
+                on = bool(self.conf.get("qrm_filter", True))      # 0.37 : coupe-QRM devant le décodeur
+                if on and (qf is None or qf.fc != fc):
+                    qf = qrmfilter.QrmFilter(fc)
+                elif not on:
+                    qf = None
+                for fr in demod.feed(qf.process(a) if qf is not None else a):
                     self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
             except Exception as e:
                 self.q.put(("log", "ERREUR décodage : %s" % e))
@@ -4432,13 +4506,14 @@ class App(ctk.CTk):
         demod = modem.StreamDemod(b, fc)
         wf = Waterfall()
         found = 0
+        qf = qrmfilter.QrmFilter(fc) if self.conf.get("qrm_filter", True) else None
 
         def feed(a):
             nonlocal found
             rows = wf.rows(a)
             if rows is not None:
                 self.q.put(("wf", rows))
-            for fr in demod.feed(a):
+            for fr in demod.feed(qf.process(a) if qf is not None else a):
                 found += 1
                 self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))
             time.sleep(len(a) / modem.FS / 2)        # 2 fois plus vite que le temps réel
@@ -4447,6 +4522,8 @@ class App(ctk.CTk):
         while tx.remaining():
             feed(ch.process(tx.read_analytic(int(0.25 * modem.FS))))
         feed(ch.noise(int(1.5 * modem.FS)))
+        if qf is not None:
+            feed(np.zeros(qrmfilter.QrmFilter.BLOCK + 2 * qrmfilter.QrmFilter.CTX))
         for fr in demod.flush():
             found += 1
             self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))

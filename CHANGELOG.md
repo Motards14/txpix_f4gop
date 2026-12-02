@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.37 — coupe-QRM à la réception, test de la carte son
+- **Coupe-QRM à la réception** (comme HFImage, réglé pour la trame GMSK de TxPix) : les raies
+  étroites dans la bande (porteuses, « birdies », CW) sont mesurées et soustraites, et tout ce qui
+  est hors de la bande est effacé. Réglages → Carte son → « Coupe-QRM à la réception ». Mesures au
+  banc d'essai (AWGN, S/N +3 dB, 20 essais) : porteuse 10 dB plus forte que le signal 0 → 95 % ;
+  deux birdies 0 → 95 % ; CW manipulée 10 → 65 % ; sans QRM, rien ne change.
+- Carte son : boutons **Actualiser** (relit les cartes son sans relancer TxPix) et **Tester la
+  sortie (1 kHz)** (2 s au niveau d'émission, sans PTT), et l'aide Kenwood (USB Audio CODEC, MME, ALC).
+
 ## Version 0.36 — listes Stations et Rx OK comme HFImage
 - Liste **Stations** : « Stations (n) - fréquence », votre ligne en tête une fois connecté, puis
   toutes les stations par ordre alphabétique : ● en ligne (avec leur fréquence), ○ entendue par
