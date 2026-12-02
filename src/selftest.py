@@ -59,6 +59,8 @@ def run(path):
     def interface():
         import customtkinter  # noqa: F401
         import dsp  # noqa: F401
+        import paho.mqtt.client  # noqa: F401
+        import presence  # noqa: F401
         if "scipy" in sys.modules:
             raise RuntimeError("scipy chargé (ouverture lente)")
         import lang

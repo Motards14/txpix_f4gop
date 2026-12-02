@@ -175,6 +175,9 @@ class RxOkMap(ctk.CTkToplevel):
         self.v_heard = tk.BooleanVar(value=bool(app.conf.get("map_heard", False)))
         ctk.CTkCheckBox(top, text="Stations entendues aussi", variable=self.v_heard,
                         command=self._changed).pack(side="right", padx=8)
+        self.v_online = tk.BooleanVar(value=bool(app.conf.get("map_online", True)))     # 0.35
+        ctk.CTkCheckBox(top, text="Stations en ligne", variable=self.v_online,
+                        command=self._changed).pack(side="right", padx=8)
         self.cv = tk.Canvas(self, bg=OCEAN, highlightthickness=0, bd=0)
         self.cv.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.view = None                       # None : vue calculée pour contenir toutes les stations
@@ -219,6 +222,17 @@ class RxOkMap(ctk.CTkToplevel):
             pos, approx = self._pos(ok["call"], ok.get("loc"))
             if pos:
                 out.append(dict(call=ok["call"], snr=ok.get("snr"), pos=pos, approx=approx, heard=False))
+        if self.v_online.get():                          # 0.35 : stations qui ont TxPix ouvert
+            me = hframe.file_call(self.app.callsign() or "#")
+            for d in list(getattr(self.app, "online", {}).values()):
+                call = str(d.get("call") or "?").upper()
+                k = hframe.file_call(call)
+                if k in seen or k == me:
+                    continue
+                seen.add(k)
+                pos, approx = self._pos(call, d.get("loc"))
+                if pos:
+                    out.append(dict(call=call, snr=None, pos=pos, approx=approx, heard=True))
         if self.v_heard.get():
             me = hframe.file_call(self.app.callsign() or "#")
             for call, st in sorted(self.app.stations.items(), key=lambda kv: -kv[1]["time"]):
@@ -244,6 +258,7 @@ class RxOkMap(ctk.CTkToplevel):
     def _changed(self):
         self.app.conf["map_period"] = self.period()
         self.app.conf["map_heard"] = bool(self.v_heard.get())
+        self.app.conf["map_online"] = bool(self.v_online.get())
         self.view = None
         self.replay()
 

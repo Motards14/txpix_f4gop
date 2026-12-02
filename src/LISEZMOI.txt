@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.34
+TxPix F4GOP  -  version 0.35
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -30,6 +30,12 @@ Téléchargement et mise à jour (0.33)
 Fermeture (0.34, comme HFImage) : la croix demande « Fermer TxPix ? » ; pour ne plus avoir la
 question : Réglages → Station → « Demander avant de fermer ». Pendant une émission, TxPix propose
 de l'arrêter et attend que le PTT soit relâché avant de se fermer.
+
+Stations en ligne (0.35, comme HFImage) : chaque TxPix ouvert se signale par Internet (indicatif,
+locator, fréquence, état). Elles apparaissent en tête de la liste Stations (● vert, rouge en
+émission), dans le voyant « … en ligne » en haut et sur la carte. Une image bien reçue envoie aussi
+le Rx OK par Internet. Réglages → « Internet : stations en ligne » pour couper ou changer de serveur.
+Fenêtre Réception : la barre sous la fenêtre règle sa hauteur ; la vignette grandit avec.
 
 Principe
 - Émission : l'image (grande taille possible) est déposée par FTP sur votre site,

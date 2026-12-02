@@ -1,5 +1,17 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.35 — stations en ligne, fenêtre Réception agrandissable
+- **Stations en ligne** (comme HFImage / EasyPal) : chaque TxPix ouvert se signale par Internet
+  (indicatif, locator, fréquence, réception / émission) sur des serveurs MQTT publics ; voyant
+  « 12 en ligne » en haut, stations en ligne en tête de la liste Stations (● vert, rouge en émission,
+  avec leur fréquence), et sur la carte (case « Stations en ligne »). Réglages → « Internet : stations
+  en ligne » : serveur, port, Appliquer, état de la connexion.
+- **Rx OK par Internet** : une image bien reçue prévient tout de suite l'émetteur par Internet, sans
+  émettre ; il arrive dans sa liste Rx OK même si la trame radio est perdue.
+- **Fenêtre Réception** : tableau Mode / Largeur / Débit… recentré et adapté à la police choisie,
+  indicatif du correspondant en gros et en couleur, hauteur réglable à la souris (barre en dessous) :
+  la vignette grandit avec, et passe sous le tableau quand la fenêtre est haute.
+
 ## Version 0.34.1 — correction de la fermeture
 - Windows : le message « 'NoneType' object has no attribute 'flush' » ne s'affiche plus à la fermeture.
 - La fabrication GitHub essaie maintenant aussi la vraie fermeture du programme avant de le publier.

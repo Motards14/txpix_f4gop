@@ -47,6 +47,7 @@ import lang
 import translate
 import webbrowser
 import datadir
+import presence
 import updater
 from lang import tr
 import imgfmt
@@ -60,7 +61,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.34.1"
+VERSION = "0.35"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -272,6 +273,7 @@ def apply_look(conf):
 DEFAULT_CONF = {
     "callsign": "", "fc": 1500, "out_dev": "", "in_dev": "", "level": 0.3,
     "repeats": 1, "size": "1280 px", "quality": 80, "auto_rx": True, "appearance": "Sombre",
+    "net_on": True, "net_host": presence.DEFAULT_HOST, "net_port": presence.DEFAULT_PORT,   # 0.35
     "dials": DIALS, "dial": "7,058", "auto_rxok": False, "txt_inclus": False, "wait_free": True,
     "msg": "", "locator": "", "wf_contrast": "Normal",
     "radio": dict(radio.DEFAULTS), "rig_presets": {}, "rig_preset": "",
@@ -811,6 +813,8 @@ class App(ctk.CTk):
         self.sent = {}                    # CRC -> nom des images que j'ai envoyées
         self.rxok = []                    # confirmations reçues : dict(call, snr, time, name)
         self.pending_ok = None            # Rx OK à envoyer : (indicatif, crc, snr)
+        self.online = {}                  # 0.35 : stations en ligne (Internet) : clé -> présence
+        self.net = None
         self.rx_wf = None                 # cascade de l'écoute (fréquence libre ?)
         import collections
         self.rx_hist = collections.deque(maxlen=int(15 * 60 * 10))   # 15 min de réception (blocs de 0,1 s)
@@ -863,6 +867,7 @@ class App(ctk.CTk):
         self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
+        self.after(1200, self.net_start)          # 0.35 : stations en ligne
         ures = updater.cleanup()
         if ures == "ok":
             self.log(tr("Mise à jour installée : TxPix {0}").format(VERSION))
@@ -1109,6 +1114,9 @@ class App(ctk.CTk):
         self.pill_rig.pack(side="right", padx=6)
         self.pill_rx = Pill(top)
         self.pill_rx.pack(side="right", padx=6)
+        self.pill_net = Pill(top)                 # 0.35 : « 🌐 12 en ligne »
+        self.pill_net.pack(side="right", padx=6)
+        self.pill_net.bind("<Button-1>", lambda e: self.tabs.set("Réglages"))
         # 0.28 : dédicace à W3WVG (comme l'hommage à VK4AES dans HFImage)
         self._imgs["us"] = ctk.CTkImage(draw_us_flag(), draw_us_flag(), size=(22, 12))
         ded = ctk.CTkLabel(top, text=" Dédié à W3WVG", image=self._imgs["us"], compound="left",
@@ -1123,9 +1131,19 @@ class App(ctk.CTk):
         # --- colonne de gauche : RX, boutons, puis cascade ↕ stations
         left = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
         self.pmain.add(left, minsize=300, width=LAYOUT0["main"], stretch="never")
-        self._left_rx(left)
-        self._left_tx(left)
         pw["sashcursor"] = "sb_v_double_arrow"
+        # 0.35 : fenêtre Réception réglable en hauteur (barre en dessous, comme cascade ↕ stations)
+        self.ptop = tk.PanedWindow(left, orient="vertical", **pw)
+        self.ptop.pack(fill="both", expand=True)
+        rxp = ctk.CTkFrame(self.ptop, fg_color=C_BG, corner_radius=0)
+        self._left_rx(rxp)
+        rxp.update_idletasks()
+        self.rx_h0 = rxp.winfo_reqheight()          # hauteur d'origine (la plus petite)
+        self.ptop.add(rxp, minsize=self.rx_h0, height=self.rx_h0, stretch="never")
+        rest = ctk.CTkFrame(self.ptop, fg_color=C_BG, corner_radius=0)
+        self.ptop.add(rest, minsize=260, stretch="always")
+        left = rest
+        self._left_tx(left)
         self.pleft = tk.PanedWindow(left, orient="vertical", **pw)
         self.pleft.pack(fill="both", expand=True)
         wfp = ctk.CTkFrame(self.pleft, fg_color=C_BG, corner_radius=0)
@@ -1184,7 +1202,7 @@ class App(ctk.CTk):
     def _left_rx(self, parent):
         """Réception, aux proportions d'HFImage : S-mètre gradué, RX, S/N, tableau TX/RX, grande vignette."""
         c = card(parent, "Réception  (RX)", C_OK)
-        c.pack(fill="x", pady=(0, 4))
+        c.pack(fill="both", expand=True, pady=(0, 4))
         c.header.pack_configure(padx=8, pady=(6, 0))
         self.sw_rx = ctk.CTkSwitch(c.header, text="Écoute", command=self._switch_rx, width=36,
                                    switch_width=30, switch_height=14, progress_color=C_OK,
@@ -1214,22 +1232,29 @@ class App(ctk.CTk):
             val.grid(row=r, column=2, sticky="e")
             self.bar[key] = (pb, val)
         mid = ctk.CTkFrame(c, fg_color="transparent")
-        mid.pack(fill="x", padx=8, pady=(2, 0))
-        # bloc tableau + vignette centré : même marge à gauche, au milieu et à droite
+        mid.pack(fill="both", expand=True, padx=8, pady=(2, 0))
+        self.rx_mid = mid
+        # 0.35 : bloc tableau + vignette centré (même marge à gauche, au milieu et à droite) ; les
+        # colonnes suivent la police choisie (Apparence : taille, gras) au lieu d'une largeur fixe
         mid.grid_columnconfigure((0, 2, 4), weight=1, uniform="m")
+        mid.grid_rowconfigure((0, 1), weight=1)
         tab = ctk.CTkFrame(mid, fg_color="transparent")
         tab.grid(row=0, column=1)
-        ctk.CTkLabel(tab, text="TX", text_color=C_TX, font=bold, height=14).grid(row=0, column=1)
-        ctk.CTkLabel(tab, text="RX", text_color=C_OK, font=bold, height=14).grid(row=0, column=2)
+        self.rx_tab = tab
+        lh = max(14, small.metrics("linespace") + 1)
+        ctk.CTkLabel(tab, text="TX", text_color=C_TX, font=bold, height=lh).grid(row=0, column=1, padx=3)
+        ctk.CTkLabel(tab, text="RX", text_color=C_OK, font=bold, height=lh).grid(row=0, column=2, padx=3)
         self.cell = {}
         rows = (("mode", "Mode"), ("bw", "Largeur"), ("rate", "Débit"), ("size", "Image"),
                 ("off", "Écart"), ("xfer", "Transfert"))
+        wl = max(bold.measure(tr(lbl)) for _, lbl in rows) + 6
+        wv = max(small.measure(t) for t in ("GMSK", "260 Hz", "250 b/s", "1280 ko", "+180 Hz", "100 %")) + 8
         for r, (key, lbl) in enumerate(rows, start=1):
-            ctk.CTkLabel(tab, text=lbl, text_color=C_MUTED, font=small, anchor="w", height=14, width=46).grid(
+            ctk.CTkLabel(tab, text=lbl, text_color=C_MUTED, font=small, anchor="w", height=lh, width=wl).grid(
                 row=r, column=0, sticky="w")
             for col, side in ((1, "tx"), (2, "rx")):
-                lab = ctk.CTkLabel(tab, text="—", font=small, text_color=C_TEXT, width=50, height=14)
-                lab.grid(row=r, column=col)
+                lab = ctk.CTkLabel(tab, text="—", font=small, text_color=C_TEXT, width=wv, height=lh)
+                lab.grid(row=r, column=col, padx=3)
                 self.cell[(side, key)] = lab
         for side in ("tx", "rx"):
             self.cell[(side, "mode")].configure(text="GMSK")
@@ -1240,9 +1265,13 @@ class App(ctk.CTk):
         self.thumb = ctk.CTkLabel(th, text="", fg_color=C_PIC, corner_radius=6, width=THB_W, height=THB_H)
         self.thumb.pack()
         self.thumb.bind("<Button-1>", lambda e: self.tabs.set("RX"))
-        self.lb_from = ctk.CTkLabel(th, text="—", font=ctk.CTkFont(size=11, weight="bold"),
-                                    text_color=C_TEXT, height=15)
-        self.lb_from.pack()
+        fcall = ctk.CTkFont(size=13, weight="bold")       # 0.35 : indicatif bien lisible
+        self.lb_from = ctk.CTkLabel(th, text="—", font=fcall, text_color=C_ACCENT,
+                                    height=fcall.metrics("linespace") + 4)
+        self.lb_from.pack(pady=(2, 0))
+        self.thumb_box = (THB_W, THB_H)
+        self._thumb_src = None
+        mid.bind("<Configure>", lambda e: self._thumb_fit_later())
         leds = ctk.CTkFrame(c, fg_color="transparent")
         leds.pack(padx=8, pady=(2, 0))
         self.led = {}
@@ -1391,9 +1420,51 @@ class App(ctk.CTk):
             pb.set(v)
 
     def _set_thumb(self, img):
-        ci = ctk.CTkImage(img, img, size=fit(img, THB_W, THB_H))
+        self._thumb_src = img
+        w, h = self.thumb_box
+        ci = ctk.CTkImage(img, img, size=fit(img, w, h))
         self._imgs["thumb"] = ci
         self.thumb.configure(image=ci)
+
+    def _thumb_fit_later(self):
+        if getattr(self, "_thumb_job", None):
+            self.after_cancel(self._thumb_job)
+        self._thumb_job = self.after(60, self._thumb_fit)
+
+    def _thumb_fit(self):
+        """0.35 : la vignette grandit avec la fenêtre Réception (hauteur réglable), proportions gardées.
+        Fenêtre haute : la vignette passe sous le tableau, sur toute la largeur (plus grande)."""
+        self._thumb_job = None
+        try:
+            mh, mw = self.rx_mid.winfo_height(), self.rx_mid.winfo_width()
+            tw, tht = self.rx_tab.winfo_reqwidth(), self.rx_tab.winfo_reqheight()
+            fh = self.lb_from.winfo_reqheight() + 4
+        except tk.TclError:
+            return
+        r = THB_W / THB_H
+
+        def box(wmax, hmax):
+            w = max(THB_W, min(wmax, int(hmax * r)))
+            return w, int(w / r)
+        side = box(mw - tw - 24, mh - fh - 2)                 # à côté du tableau
+        below = box(mw - 16, mh - tht - fh - 8)               # sous le tableau
+        stacked = below[0] > side[0] * 1.15
+        w, h = below if stacked else side
+        if stacked != getattr(self, "_thumb_stacked", False):
+            self._thumb_stacked = stacked
+            th = self.thumb.master
+            if stacked:
+                self.rx_tab.grid_configure(row=0, column=1, columnspan=3)
+                th.grid_configure(row=1, column=1, columnspan=3)
+            else:
+                self.rx_tab.grid_configure(row=0, column=1, columnspan=1)
+                th.grid_configure(row=0, column=3, columnspan=1)
+        if (w, h) == tuple(self.thumb_box):
+            return
+        self.thumb_box = (w, h)
+        self.thumb.configure(width=w, height=h)
+        if self._thumb_src is not None:
+            self._set_thumb(self._thumb_src)
 
     def _left_tx(self, parent):
         c = card(parent)
@@ -1578,15 +1649,29 @@ class App(ctk.CTk):
     def _fill_stations(self, force=True):
         """Liste des stations. 0.23 : les lignes existantes sont gardées et seulement modifiées."""
         now = time.time()
-        items = sorted(self.stations.items(), key=lambda kv: -kv[1]["time"])[:60]
+        # 0.35 : stations en ligne (Internet, avec LEUR fréquence, ● vert, rouge en émission) en tête,
+        # puis les stations entendues par radio
+        on = {}
+        for k, d in self.online.items():
+            call = str(d.get("call") or k).upper()
+            f = d.get("freq")
+            on[hframe.file_call(call)] = dict(call=call, tx=d.get("state") == "TX",
+                                             f=("%.3f" % (f / 1e6)).replace(".", ",") if f else "")
+        items = [(o["call"], dict(time=now, kind="TX" if o["tx"] else "ON", dial=o["f"], online=True,
+                                  path=(self.stations.get(o["call"]) or {}).get("path")))
+                 for o in sorted(on.values(), key=lambda o: (not o["tx"], o["call"]))]
+        items += [(c, st) for c, st in sorted(self.stations.items(), key=lambda kv: -kv[1]["time"])
+                  if hframe.file_call(c) not in on]
+        items = items[:80]
         sig = tuple((c, st.get("kind"), st.get("dial"), now - st["time"] < 30, st.get("path")) for c, st in items)
         dial = self._dial_text()
-        self._cfg(self.lb_st, text="Stations (%d)  ·  %s" % (len(self.stations), dial))
+        self._cfg(self.lb_st, text="Stations (%d)  ·  %s" % (len(self.stations) + len(on) - sum(
+            1 for c in self.stations if hframe.file_call(c) in on), dial))
         if sig == self._st_sig:                      # rien n'a changé
             return
         self._st_sig = sig
         rows = self.__dict__.setdefault("_st_rows", [])
-        colors = {"IMG": C_ACCENT, "TXT": C_WARN, "OK": C_OK}
+        colors = {"IMG": C_ACCENT, "TXT": C_WARN, "OK": C_OK, "ON": C_OK, "TX": C_TX}
         for i, (call, st) in enumerate(items):
             if i >= len(rows):
                 row = ctk.CTkButton(self.st_list, height=17, corner_radius=4, fg_color="transparent",
@@ -1594,16 +1679,172 @@ class App(ctk.CTk):
                                     font=ctk.CTkFont(family="Consolas", size=11))
                 row.pack(fill="x")
                 rows.append(row)
-            live = now - st["time"] < 30
+            live = now - st["time"] < 30 and not st.get("online")
             kind = st.get("kind") or ""
             p = st.get("path")
             self._cfg(rows[i], text_color=colors.get(kind, C_TEXT) if kind else C_TEXT,
-                      text="• %-8s %6s %-3s%s" % (call[:8], st.get("dial") or "", kind, "*" if live else ""))
-            rows[i].configure(command=(lambda p=p: (self._show_file(p), self.tabs.set("RX"))) if p else None)
+                      text="%s %-8s %6s %-3s%s" % ("●" if st.get("online") else "•", call[:8], st.get("dial") or "",
+                                                  kind, "*" if live else ""))
+            if p:
+                rows[i].configure(command=lambda p=p: (self._show_file(p), self.tabs.set("RX")))
+            elif st.get("online"):
+                rows[i].configure(command=lambda c=call: self._net_show(c))
+            else:
+                rows[i].configure(command=None)
         while len(rows) > len(items):
             r = rows.pop()
             self.__dict__.get("_wcache", {}).pop(id(r), None)
             r.destroy()
+
+    # ------------------------------------------------- 0.35 : stations en ligne (Internet, comme HFImage)
+    def _net_card(self, p):
+        c = card(p, "Internet : stations en ligne (comme EasyPal)", C_ACCENT)
+        g = ctk.CTkFrame(c, fg_color="transparent")
+        g.pack(fill="x", padx=14, pady=(4, 12))
+        self.v_net = tk.BooleanVar(value=bool(self.conf.get("net_on", True)))
+        ctk.CTkCheckBox(g, text="Me signaler et voir les stations qui ont TxPix ouvert", variable=self.v_net,
+                        command=self._net_apply).grid(row=0, column=0, columnspan=5, sticky="w", pady=(0, 8))
+        r1 = ctk.CTkFrame(g, fg_color="transparent")
+        r1.grid(row=1, column=0, columnspan=5, sticky="w")
+        ctk.CTkLabel(r1, text="Serveur", text_color=C_MUTED).pack(side="left")
+        self.v_nethost = tk.StringVar(value=self.conf.get("net_host") or presence.DEFAULT_HOST)
+        ctk.CTkEntry(r1, textvariable=self.v_nethost, width=220).pack(side="left", padx=(8, 18))
+        ctk.CTkLabel(r1, text="Port", text_color=C_MUTED).pack(side="left")
+        self.v_netport = tk.StringVar(value=str(self.conf.get("net_port") or presence.DEFAULT_PORT))
+        ctk.CTkEntry(r1, textvariable=self.v_netport, width=70).pack(side="left", padx=8)
+        ctk.CTkButton(r1, text="Appliquer", width=100, command=self._net_apply).pack(side="left", padx=10)
+        self.lb_net = ctk.CTkLabel(g, text="", anchor="w", font=ctk.CTkFont(weight="bold"))
+        self.lb_net.grid(row=2, column=0, columnspan=5, sticky="w", pady=(8, 0))
+        ctk.CTkLabel(g, text="Partage seulement indicatif, locator, fréquence et état réception / émission "
+                             "(serveurs MQTT publics). Toutes les stations doivent utiliser le même serveur.\n"
+                             "Port 1883 bloqué par un pare-feu : TxPix essaie seul 8883, 8884 et 8000. "
+                             "Une image bien reçue envoie aussi le Rx OK par Internet.",
+                     text_color=C_MUTED, justify="left", anchor="w", font=ctk.CTkFont(size=11)).grid(
+            row=3, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        self._net_label()
+        return c
+
+    def _net_apply(self):
+        try:
+            port = int(self.v_netport.get())
+        except ValueError:
+            port = presence.DEFAULT_PORT
+        self.conf.update(net_on=bool(self.v_net.get()),
+                         net_host=self.v_nethost.get().strip() or presence.DEFAULT_HOST, net_port=port)
+        self.save_conf()
+        self.net_start()
+
+    def _net_info(self):
+        f = getattr(self, "rig_freq", None)
+        if not f:
+            try:
+                f = int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
+            except (ValueError, AttributeError):
+                f = None
+        return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.tx_busy else "RX",
+                    app="TxPix", ver=VERSION)
+
+    def net_start(self):
+        """(Re)lance la présence sur Internet selon les réglages."""
+        old, self.net = self.net, None
+        if old is not None:
+            threading.Thread(target=old.stop, daemon=True).start()
+        self.online.clear()
+        self._fill_stations()
+        if not self.conf.get("net_on", True) or not self.callsign():
+            self._net_label()
+            return
+        try:
+            import paho.mqtt.client  # noqa: F401
+        except ImportError:
+            self.log("Stations en ligne : module paho-mqtt absent.")
+            return
+        host, port = self.conf.get("net_host") or presence.DEFAULT_HOST, int(self.conf.get("net_port") or 1883)
+        self.net = presence.MultiPresence(
+            host, port,
+            on_station=lambda k, d: self.ui(self._net_station, k, d),
+            on_rxok=lambda d: self.ui(self._net_rxok, d),
+            on_state=lambda ok, why: self.ui(self._net_label),
+            log=lambda m: self.ui(self.log, m))
+        self._net_last = None
+        self.net.start(self.callsign(), self._net_info())
+        self._net_label()
+        if not getattr(self, "_net_tick_on", False):
+            self._net_tick_on = True
+            self.after(5000, self._net_tick)
+
+    def _net_tick(self):
+        """Toutes les 5 s : republie si la fréquence ou l'état change, et au moins chaque minute ;
+        retire les stations qui ne se sont plus signalées depuis 5 min."""
+        self.after(5000, self._net_tick)
+        net = self.net
+        now = time.time()
+        if net is not None and net.connected:
+            info = self._net_info()
+            key = (info["freq"], info["state"], info["loc"], info["fc"])
+            if key != getattr(self, "_net_last", None) or now - getattr(self, "_net_sent", 0) > 60:
+                self._net_last, self._net_sent = key, now
+                threading.Thread(target=lambda: net.update(**info), daemon=True).start()
+        old = [k for k, d in self.online.items() if now - float(d.get("seen") or 0) > presence.STALE_S]
+        for k in old:
+            del self.online[k]
+        if old:
+            self._fill_stations()
+            self._net_label()
+
+    def _net_station(self, key, d):
+        if d is None:
+            self.online.pop(key, None)
+        else:
+            d = dict(d, seen=time.time())
+            self.online[key] = d
+            if d.get("loc"):
+                self._note_loc(str(d.get("call") or key), d.get("loc"))
+        self._fill_stations()
+        self._net_label()
+
+    def _net_rxok(self, d):
+        """Rx OK reçu par Internet : même traitement que par radio."""
+        try:
+            ok = dict(**{"from": str(d.get("from") or "?").upper(), "to": str(d.get("to") or ""),
+                         "crc": int(d.get("id") or 0) & 0xFFFFFFFF,
+                         "snr": int(d["report"]) if d.get("report") is not None else 0,
+                         "loc": d.get("loc") or "", "net": True})
+        except (TypeError, ValueError):
+            return
+        if ok["crc"] not in self.sent:
+            return                                # image d'une autre station : rien à faire
+        self._got_rxok(ok)
+
+    def _net_show(self, call):
+        d = next((d for d in self.online.values() if str(d.get("call")).upper() == call), None)
+        if not d:
+            return
+        f = d.get("freq")
+        self.set_status("%s %s : %s%s%s" % (call, tr("en ligne"),
+                        ("%.3f MHz" % (f / 1e6)).replace(".", ",") if f else "?",
+                        ("  ·  " + d["loc"]) if d.get("loc") else "",
+                        ("  ·  " + tr("en émission")) if d.get("state") == "TX" else ""))
+
+    def _net_label(self):
+        net = self.net
+        n = len(self.online)
+        if net is None:
+            txt, col = ("Désactivé" if not self.conf.get("net_on", True) else
+                        "Indiquez votre indicatif (Réglages)" if not self.callsign() else "—"), C_MUTED
+            self.pill_net.set("Hors ligne", C_OFF)
+        elif net.connected:
+            srv = net.servers()
+            txt = tr("Connecté — {0} station(s) en ligne").format(n)
+            if len(srv) > 1:
+                txt += "  (%d/%d %s)" % (sum(1 for _, ok in srv if ok), len(srv), tr("serveurs"))
+            col = C_OK
+            self.pill_net.set(tr("{0} en ligne").format(n), C_OK)
+        else:
+            txt, col = tr("Connexion à {0}…").format(net.host), C_WARN
+            self.pill_net.set(tr("En ligne…"), C_WARN)
+        if hasattr(self, "lb_net"):
+            self.lb_net.configure(text=txt, text_color=col)
 
     def _fill_rxok(self):
         for w in self.ok_list.winfo_children():
@@ -1820,8 +2061,10 @@ class App(ctk.CTk):
             anchor="w", padx=14, pady=(4, 14))
         self._web_label()
 
+        self._net_card(p).grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))   # 0.35
+
         dd = card(p, "Dossier de TxPix et mises à jour", C_ACCENT)
-        dd.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        dd.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         g = ctk.CTkFrame(dd, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 0))
         ctk.CTkLabel(g, text="Dossier", text_color=C_MUTED).grid(row=0, column=0, sticky="w")
@@ -1842,7 +2085,7 @@ class App(ctk.CTk):
             row=4, column=1, sticky="w", padx=12, pady=(2, 14))
 
         ab = card(p, "À propos", C_ACCENT)
-        ab.grid(row=5, column=0, columnspan=2, sticky="ew", pady=14)
+        ab.grid(row=6, column=0, columnspan=2, sticky="ew", pady=14)
         ctk.CTkLabel(ab, text="TxPix F4GOP  v%s  ·  licence GNU GPL v3  ·  f4gop.denis@gmail.com\n"
                               "Écrit par F4GOP avec l'aide d'une intelligence artificielle (Claude, Anthropic).\n"
                               "Poste radio et envoi FTP : modules d'HFImage F4GOP." % VERSION,
@@ -3654,6 +3897,8 @@ class App(ctk.CTk):
         self.btn_ok.configure(state="disabled", text="✓  Rx OK envoyé à %s" % to, fg_color=C_CARD)
         payload = hframe.encode_rxok(self.callsign(), to, crc, snr, self.my_loc())
         self._start_tx(self._tx_frames, payload, 1, "Rx OK pour %s" % to)
+        if self.net is not None and self.net.connected:          # 0.35 : aussi par Internet
+            self.net.send_rxok(to, crc, None if snr is None else int(round(snr)), self.my_loc())
 
     def _auto_rxok(self, tries=0):
         """Rx OK automatique : délai au hasard, puis seulement si la fréquence est libre."""
@@ -3898,6 +4143,12 @@ class App(ctk.CTk):
         if hframe.file_call(call) == hframe.file_call(self.callsign() or "#"):
             return                                # ma propre image (simulation)
         self.pending_ok = (call, ann["crc"], ann.get("snr"))
+        if not ann.get("sim") and self.net is not None and self.net.connected:
+            # 0.35 : Rx OK par Internet, tout de suite et sans émettre (comme HFImage) ; le bouton
+            # « Envoyer Rx OK » reste pour le confirmer aussi par radio
+            snr = ann.get("snr")
+            if self.net.send_rxok(call, ann["crc"], None if snr is None else int(round(snr)), self.my_loc()):
+                self.log(tr("Rx OK envoyé par Internet à {0}").format(call))
         self.btn_ok.configure(state="normal", text="✓  Envoyer Rx OK à %s" % call, fg_color=C_OK,
                               text_color="#ffffff")
         if self.v_autook.get() and not ann.get("sim"):
@@ -3999,9 +4250,10 @@ class App(ctk.CTk):
                 if self._map_win is not None and self._map_win.winfo_exists():
                     self._map_win.replay()
                 self.log_station(ok["from"], "rx ok", ok["snr"], self.sent[ok["crc"]])
-            self.log(">>> Rx OK de %s (S/N %+d dB) pour %s" % (ok["from"], ok["snr"], self.sent[ok["crc"]]))
+            self.log(">>> Rx OK de %s (S/N %+d dB) pour %s" % (ok["from"], ok["snr"], self.sent[ok["crc"]])
+                     + ("  (Internet)" if ok.get("net") else ""))
             self.set_status("Rx OK de %s." % ok["from"])
-        else:
+        elif not ok.get("net"):
             self.log("Rx OK de %s pour %s (pas pour moi)" % (ok["from"], ok["to"]))
 
     def _show_file(self, path):
@@ -4230,7 +4482,8 @@ class App(ctk.CTk):
         col = C_BORDER[i]
         if getattr(self, "look_name", look.TXPIX) != look.TXPIX:
             col = SASH_COL[i]                      # ambiance : séparateurs discrets (liseré trop vif)
-        for p in (getattr(self, "pmain", None), getattr(self, "pleft", None), getattr(self, "plists", None)):
+        for p in (getattr(self, "pmain", None), getattr(self, "ptop", None), getattr(self, "pleft", None),
+                  getattr(self, "plists", None)):
             if p is not None:
                 p.configure(bg=col)
 
@@ -4240,7 +4493,8 @@ class App(ctk.CTk):
             y = self.pleft.sash_coord(0)[1]
             lx = self.plists.sash_coord(0)[0]
             self.conf["layout"] = {"main": int(x), "stations": int(self.pleft.winfo_height() - y),
-                                   "lists": round(lx / max(1, self.plists.winfo_width()), 3)}
+                                   "lists": round(lx / max(1, self.plists.winfo_width()), 3),
+                                   "rx": int(self.ptop.sash_coord(0)[1])}
         except (tk.TclError, IndexError):
             pass
 
@@ -4250,6 +4504,12 @@ class App(ctk.CTk):
             self.update_idletasks()
             x = max(300, min(560, int(lay.get("main", LAYOUT0["main"]))))
             self.pmain.sash_place(0, x, 0)
+            self.update_idletasks()
+            th = self.ptop.winfo_height()
+            rh = int(lay.get("rx") or 0)            # 0.35 : hauteur de la fenêtre Réception
+            rh = max(self.rx_h0, min(th - 360, rh)) if rh else self.rx_h0
+            self.ptop.sash_place(0, 0, rh)
+            self.update_idletasks()
             hh = self.pleft.winfo_height()
             sh = max(110, min(hh - 110, int(lay.get("stations", LAYOUT0["stations"]))))
             self.pleft.sash_place(0, 0, hh - sh)
@@ -4334,6 +4594,12 @@ class App(ctk.CTk):
         if self.in_stream is not None:
             self.toggle_rx()
         self._rig_close()
+        net, self.net = self.net, None
+        if net is not None:                       # 0.35 : présence effacée tout de suite
+            try:
+                net.stop()
+            except Exception:
+                pass
         if destroy:
             self.destroy()
 

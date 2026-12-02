@@ -22,7 +22,7 @@ _datas += collect_data_files('customtkinter') + collect_data_files('certifi')
 a = Analysis(['txpix.py'], pathex=['.'],
              binaries=_ucrt + _pa,
              datas=_datas,
-             hiddenimports=MODULES + ["PIL._tkinter_finder", "PIL.ImageTk", "serial.tools.list_ports",
+             hiddenimports=MODULES + ["PIL._tkinter_finder", "PIL.ImageTk", "serial.tools.list_ports", "paho.mqtt.client",
                                       "tkinter.colorchooser", "tkinter.simpledialog"]
                            + (["comtypes", "comtypes.client"] if WIN else []),
              excludes=['scipy', 'matplotlib', 'pandas', 'IPython', 'pytest',
