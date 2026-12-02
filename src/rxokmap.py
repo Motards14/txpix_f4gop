@@ -168,6 +168,9 @@ class RxOkMap(ctk.CTkToplevel):
         self.lb_n = ctk.CTkLabel(top, text="", text_color=MUTED)
         self.lb_n.pack(side="left", padx=10)
         ctk.CTkButton(top, text="Rejouer", width=80, command=self.replay).pack(side="right")
+        # 0.38 : la carte animée en GIF, prête à émettre (onglet TX)
+        self.btn_gif = ctk.CTkButton(top, text="Coller en TX", width=110, command=self.paste_tx)
+        self.btn_gif.pack(side="right", padx=(0, 8))
         from lang import tr
         self.v_period = ctk.StringVar(value=tr(app.conf.get("map_period", "Tout")))
         ctk.CTkSegmentedButton(top, values=[tr(p) for p in PERIODS], variable=self.v_period,
@@ -194,7 +197,19 @@ class RxOkMap(ctk.CTkToplevel):
         self.cv.bind("<Double-Button-1>", lambda e: (setattr(self, "view", None), self.layout()))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(120, self.replay)
+        self.after(150, self.to_front)
         self._tick()
+
+    def to_front(self):
+        """0.38 : au premier plan (sous Windows, une fenêtre secondaire s'ouvre parfois derrière)."""
+        try:
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+            self.attributes("-topmost", True)
+            self.after(400, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------ données
     def period(self):
@@ -410,6 +425,188 @@ class RxOkMap(ctk.CTkToplevel):
                 cv.itemconfigure(it["ring"], outline=_mix(it["col"], OCEAN, ph))
         if not once:
             self._job = self.after(40, self._tick)
+
+    # ------------------------------------------------------------ GIF animé pour l'émission (0.38)
+    def paste_tx(self):
+        """Fabrique le GIF animé de la carte (même vue, même animation) et le met dans l'onglet TX."""
+        app = self.app
+        if getattr(app, "tx_busy", False):
+            return
+        self.btn_gif.configure(state="disabled", text="GIF…")
+        self.update_idletasks()
+        try:
+            path = self.make_gif()
+        except Exception as e:
+            import traceback
+            app.log("Carte en GIF impossible : %s" % e)
+            app.log(traceback.format_exc().splitlines()[-1])
+            path = None
+        finally:
+            try:
+                self.btn_gif.configure(state="normal", text="Coller en TX")
+            except tk.TclError:
+                pass
+        if path:
+            app.log("Carte des Rx OK en GIF animé : %s (%d ko)" % (os.path.basename(path), os.path.getsize(path) // 1024))
+            app.load_image(path)
+            try:
+                app.lift()
+            except tk.TclError:
+                pass
+
+    def make_gif(self, path=None, scale=2):
+        """-> chemin du GIF. Les dessins de la carte (Canvas) sont refaits avec PIL, image par image,
+        en rejouant l'animation (arcs l'un après l'autre, points qui pulsent), dessinés deux fois
+        plus grands puis réduits pour des traits lisses."""
+        from PIL import Image, ImageDraw
+        cv = self.cv
+        self.update_idletasks()
+        self.layout()
+        W, H = max(50, cv.winfo_width()), max(50, cv.winfo_height())
+        anim = [it["line"] for it in self.items]
+        first = min(anim) if anim else 10 ** 9
+        ids = cv.find_all()
+        base_ids = [i for i in ids if i < first]
+        top_ids = [i for i in ids if i >= first]
+        S = scale
+        base = Image.new("RGB", (W * S, H * S), OCEAN)
+        self._render(ImageDraw.Draw(base), base_ids, S)
+        n_ok = sum(1 for it in self.items if not it["heard"])
+        last = max([it["start"] for it in self.items if not it["heard"]] or [0.0])
+        total = last + GROW + PULSE
+        nfr = int(min(60, max(12, total / 0.12)))
+        dt = total / nfr
+        call = self.app.callsign() or "?"
+        title = "Rx OK  —  %s  —  %s  —  %d station%s" % (call, time.strftime("%d/%m/%Y"), n_ok,
+                                                       "s" if n_ok > 1 else "")
+        frames = []
+        for k in range(nfr + 1):
+            self.t0 = time.time() - k * dt
+            self._tick(once=True)
+            im = base.copy()
+            d = ImageDraw.Draw(im)
+            self._render(d, top_ids, S)
+            self._banner(d, W * S, title, S)
+            frames.append(im.resize((W, H), Image.LANCZOS))
+        self.replay()
+        pal = self._palette()
+        pf = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+        dur = [int(dt * 1000)] * len(pf)
+        dur[-1] = 3000                                    # dernière image : 3 s, puis on recommence
+        if path is None:
+            d = self.app.data_dir() if hasattr(self.app, "data_dir") else os.path.expanduser("~")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, "carte_rxok_%s.gif" % time.strftime("%Y%m%d_%H%M%S"))
+        pf[0].save(path, save_all=True, append_images=pf[1:], duration=dur, loop=0, optimize=True,
+                   disposal=1)
+        return path
+
+    @staticmethod
+    def _palette():
+        """Palette fixe : les couleurs de la carte et leurs mélanges avec les fonds (bords lissés,
+        anneaux qui pâlissent). Une palette calculée sur l'image perdait les petites taches de couleur
+        (arcs, points) au profit des fonds sombres."""
+        from PIL import Image
+
+        def rgb(h):
+            h = h.lstrip("#")
+            return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+        fg = [c for _, c, _ in COLORS] + [ME_COL, TEXT, MUTED, NAMES, "#ffffff", EDGE, GRID]
+        bgs = [OCEAN, LAND, LABEL_BG, "#0b1220"]
+        cols = [rgb(c) for c in fg + bgs]
+        for c in fg:
+            for b in bgs:
+                for f in (0.2, 0.4, 0.6, 0.8):
+                    x, y = rgb(c), rgb(b)
+                    cols.append(tuple(round(x[i] * f + y[i] * (1 - f)) for i in range(3)))
+        cols = list(dict.fromkeys(cols))[:256]
+        flat = [v for c in cols for v in c] + [0] * (768 - 3 * len(cols))
+        p = Image.new("P", (1, 1))
+        p.putpalette(flat)
+        return p
+
+    def _banner(self, d, w, title, S):
+        from qsl import _font
+        f = _font(int(15 * S), bold=True)
+        h = int(30 * S)
+        d.rectangle((0, 0, w, h), fill="#0b1220")
+        d.text((12 * S, h // 2), title, fill="#ffffff", font=f, anchor="lm")
+        d.text((w - 12 * S, h // 2), "TxPix F4GOP", fill=ME_COL, font=_font(int(12 * S), bold=True), anchor="rm")
+
+    def _render(self, d, ids, S):
+        """Dessine des éléments du Canvas avec PIL (lignes, ovales, polygones, rectangles, textes)."""
+        from qsl import _font
+        cv = self.cv
+        try:
+            pts_per_px = float(cv.tk.call("tk", "scaling"))
+        except (tk.TclError, ValueError):
+            pts_per_px = 1.33
+        fonts = {}
+
+        def col(v):
+            return v if v else None
+
+        for i in ids:
+            try:
+                if cv.itemcget(i, "state") == "hidden":
+                    continue
+                t = cv.type(i)
+                c = [v * S for v in cv.coords(i)]
+            except tk.TclError:
+                continue
+            if not c:
+                continue
+            if t == "line":
+                w = max(1, int(round(float(cv.itemcget(i, "width") or 1) * S)))
+                fill = cv.itemcget(i, "fill")
+                pts = list(zip(c[0::2], c[1::2]))
+                if cv.itemcget(i, "dash"):
+                    self._dashed(d, pts, fill, w, 4 * S)
+                else:
+                    d.line(pts, fill=fill, width=w, joint="curve")
+            elif t in ("oval", "rectangle"):
+                w = int(round(float(cv.itemcget(i, "width") or 1) * S))
+                box = (min(c[0], c[2]), min(c[1], c[3]), max(c[0], c[2]), max(c[1], c[3]))
+                fn = d.ellipse if t == "oval" else d.rectangle
+                fn(box, fill=col(cv.itemcget(i, "fill")), outline=col(cv.itemcget(i, "outline")), width=w)
+            elif t == "polygon" and len(c) >= 6:
+                d.polygon(list(zip(c[0::2], c[1::2])), fill=col(cv.itemcget(i, "fill")),
+                          outline=col(cv.itemcget(i, "outline")))
+            elif t == "text":
+                txt = cv.itemcget(i, "text")
+                if not txt:
+                    continue
+                fd = cv.itemcget(i, "font")
+                if fd not in fonts:
+                    try:
+                        a = tkfont.Font(font=fd).actual()
+                        size, bold = abs(int(a.get("size") or 10)), a.get("weight") == "bold"
+                    except tk.TclError:
+                        size, bold = 10, False
+                    fonts[fd] = _font(max(6, int(round(size * pts_per_px * S))), bold)
+                anc = {"center": "mm", "w": "lm", "e": "rm", "n": "mt", "s": "mb"}.get(cv.itemcget(i, "anchor"), "mm")
+                fill = cv.itemcget(i, "fill") or "#ffffff"
+                if "\n" in txt:
+                    d.multiline_text((c[0], c[1]), txt, fill=fill, font=fonts[fd], anchor="mm", align="center")
+                else:
+                    d.text((c[0], c[1]), txt, fill=fill, font=fonts[fd], anchor=anc)
+
+    @staticmethod
+    def _dashed(d, pts, fill, w, step):
+        on, left = True, step
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            seg = math.hypot(x1 - x0, y1 - y0)
+            pos = 0.0
+            while pos < seg:
+                l = min(left, seg - pos)
+                if on:
+                    a, b = pos / seg, (pos + l) / seg
+                    d.line([(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a), (x0 + (x1 - x0) * b, y0 + (y1 - y0) * b)],
+                           fill=fill, width=w)
+                pos += l
+                left -= l
+                if left <= 0:
+                    on, left = not on, step
 
     # ------------------------------------------------------------ souris
     def _zoom(self, x, y, f):

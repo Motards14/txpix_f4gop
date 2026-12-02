@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.38 — carte au premier plan, carte animée à envoyer
+- La carte des Rx OK s'ouvre au premier plan (et revient devant si on reclique sur « Carte »).
+- Bouton **Coller en TX** dans la carte : la carte animée (arcs vers chaque station, points qui
+  pulsent, couleurs selon le report, bandeau « Rx OK — indicatif — date — n stations ») devient un
+  GIF animé, mis dans l'onglet TX, prêt à émettre (logo, texte, bulles possibles). Environ 240 ko
+  pour 8 stations.
+
 ## Version 0.37 — coupe-QRM à la réception, test de la carte son
 - **Coupe-QRM à la réception** (comme HFImage, réglé pour la trame GMSK de TxPix) : les raies
   étroites dans la bande (porteuses, « birdies », CW) sont mesurées et soustraites, et tout ce qui

@@ -62,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.37"
+VERSION = "0.38"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4407,7 +4407,7 @@ class App(ctk.CTk):
     def open_map(self):
         w = self._map_win
         if w is not None and w.winfo_exists():
-            w.lift()
+            w.to_front()                          # 0.38 : même réduite, elle revient devant
             w.replay()
             return
         self._map_win = rxokmap.RxOkMap(self, bg=C_BG, font_family=LOOK["family"])

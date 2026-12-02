@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.37
+TxPix F4GOP  -  version 0.38
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -41,6 +41,9 @@ Coupe-QRM à la réception (0.37) : Réglages → Carte son. Enlève les porteus
 qui tombent sur la trame, et tout ce qui est hors de la bande. Sans QRM, il ne change rien.
 « Actualiser » relit les cartes son (câble USB branché après l'ouverture) ; « Tester la sortie
 (1 kHz) » envoie 2 s de tonalité au poste sans passer en émission.
+
+Carte des Rx OK (0.38) : bouton « Coller en TX » : la carte animée devient un GIF animé dans
+l'onglet TX, prêt à envoyer au correspondant (même vue, même période que la carte à l'écran).
 
 Principe
 - Émission : l'image (grande taille possible) est déposée par FTP sur votre site,
