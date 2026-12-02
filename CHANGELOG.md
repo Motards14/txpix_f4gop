@@ -1,5 +1,15 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.36 — listes Stations et Rx OK comme HFImage
+- Liste **Stations** : « Stations (n) - fréquence », votre ligne en tête une fois connecté, puis
+  toutes les stations par ordre alphabétique : ● en ligne (avec leur fréquence), ○ entendue par
+  radio, * en émission (en rouge), IMG / TXT / OK = ce que vous avez reçu d'elle ; colonnes alignées ;
+  stations entendues il y a plus de 30 min en grisé ; légende sous les listes.
+- Liste **Rx OK** : une ligne par station, « indicatif  report  prénom », en couleur selon le report.
+- **Prénom** dans Réglages → Station (repris d'HFImage), envoyé avec la présence Internet.
+- Clic sur une station : son détail dans le Journal (prénom, en ligne, fréquence, locator, heure,
+  S/N, « a reçu votre image »). Journal : « En ligne : F1ABC (JN18) — 7,058 MHz » à chaque arrivée.
+
 ## Version 0.35 — stations en ligne, fenêtre Réception agrandissable
 - **Stations en ligne** (comme HFImage / EasyPal) : chaque TxPix ouvert se signale par Internet
   (indicatif, locator, fréquence, réception / émission) sur des serveurs MQTT publics ; voyant

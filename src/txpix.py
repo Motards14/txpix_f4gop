@@ -61,11 +61,11 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.35"
+VERSION = "0.36"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
-LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.6}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
+LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
 THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
 WF_RANGE = {"Faible": 40.0, "Normal": 30.0, "Fort": 20.0}   # écart minimal des couleurs (dB)
 SILENT_DBFS = -90.0           # en dessous : entrée muette (poste éteint, câble débranché)
@@ -430,6 +430,8 @@ def _import_data(conf):
             hc = json.load(f)
     except Exception:
         return
+    if hc.get("opname") and not conf.get("opname"):             # 0.36 : prénom (listes Rx OK)
+        conf["opname"] = str(hc["opname"]).strip()[:16]
     if "msg_translate" in hc and "msg_translate" not in conf:     # 0.32 : traduction des messages
         conf["msg_translate"] = bool(hc["msg_translate"])
     p = hc.get("data_policy")
@@ -814,6 +816,7 @@ class App(ctk.CTk):
         self.rxok = []                    # confirmations reçues : dict(call, snr, time, name)
         self.pending_ok = None            # Rx OK à envoyer : (indicatif, crc, snr)
         self.online = {}                  # 0.35 : stations en ligne (Internet) : clé -> présence
+        self.opnames = {}                 # 0.36 : prénoms reçus avec la présence : indicatif -> prénom
         self.net = None
         self.rx_wf = None                 # cascade de l'écoute (fréquence libre ?)
         import collections
@@ -1049,6 +1052,13 @@ class App(ctk.CTk):
         self.v_snr = tk.IntVar(value=3)
         self.v_foff = tk.IntVar(value=40)
         self.v_call = ctk.StringVar(value=self.conf.get("callsign", ""))
+        if "opname" not in self.conf:             # 0.36 : prénom repris d'HFImage, une seule fois
+            try:
+                with open(HFIMAGE_CONF, encoding="utf-8") as f:
+                    self.conf["opname"] = str(json.load(f).get("opname") or "").strip()[:16]
+            except Exception:
+                self.conf["opname"] = ""
+        self.v_opname = ctk.StringVar(value=self.conf.get("opname", ""))      # 0.36 : prénom
         self.v_fc = tk.IntVar(value=int(self.conf.get("fc", 1500)))
         self.v_loc = ctk.StringVar(value=self.conf.get("locator", ""))
         self.v_wfc = ctk.StringVar(value=tr(self.conf.get("wf_contrast", "Normal")))
@@ -1325,7 +1335,7 @@ class App(ctk.CTk):
         self.lb_okn.pack(side="right", padx=3)
         self.ok_list = ctk.CTkScrollableFrame(op, fg_color=C_CARD2, corner_radius=6, height=120, width=60)
         self.ok_list.pack(fill="both", expand=True)
-        ctk.CTkLabel(c, text="* en émission · IMG image · TXT message · OK Rx OK",
+        ctk.CTkLabel(c, text="* = en émission    ● en ligne  ○ entendue    IMG image · TXT message · OK Rx OK",
                      text_color=C_MUTED, font=ctk.CTkFont(size=9), height=13).pack(anchor="w", padx=8, pady=(1, 4))
         self.stations = {}            # indicatif -> dict(time, snr, dial, path, kind)
         self._st_sig = None
@@ -1646,57 +1656,114 @@ class App(ctk.CTk):
         self.stations[call] = st
         self._fill_stations()
 
+    @staticmethod
+    def _mhz(f):
+        return "%.3f" % (f / 1e6) if f else "—"
+
     def _fill_stations(self, force=True):
-        """Liste des stations. 0.23 : les lignes existantes sont gardées et seulement modifiées."""
+        """0.36 : liste comme HFImage. Notre ligne en tête (connecté), puis toutes les stations par
+        ordre alphabétique : ● en ligne (Internet, avec LEUR fréquence), ○ entendue par radio ;
+        * = en émission ; IMG / TXT / OK = ce qu'on a reçu d'elle. Les lignes existantes sont
+        gardées et seulement modifiées (0.23)."""
         now = time.time()
-        # 0.35 : stations en ligne (Internet, avec LEUR fréquence, ● vert, rouge en émission) en tête,
-        # puis les stations entendues par radio
         on = {}
         for k, d in self.online.items():
             call = str(d.get("call") or k).upper()
-            f = d.get("freq")
-            on[hframe.file_call(call)] = dict(call=call, tx=d.get("state") == "TX",
-                                             f=("%.3f" % (f / 1e6)).replace(".", ",") if f else "")
-        items = [(o["call"], dict(time=now, kind="TX" if o["tx"] else "ON", dial=o["f"], online=True,
-                                  path=(self.stations.get(o["call"]) or {}).get("path")))
-                 for o in sorted(on.values(), key=lambda o: (not o["tx"], o["call"]))]
-        items += [(c, st) for c, st in sorted(self.stations.items(), key=lambda kv: -kv[1]["time"])
-                  if hframe.file_call(c) not in on]
-        items = items[:80]
-        sig = tuple((c, st.get("kind"), st.get("dial"), now - st["time"] < 30, st.get("path")) for c, st in items)
-        dial = self._dial_text()
-        self._cfg(self.lb_st, text="Stations (%d)  ·  %s" % (len(self.stations) + len(on) - sum(
-            1 for c in self.stations if hframe.file_call(c) in on), dial))
+            on[hframe.file_call(call)] = dict(d, call=call)
+        heard = {hframe.file_call(c): (c, st) for c, st in self.stations.items()}
+        me_call = (self.callsign() or "").upper()
+        me = hframe.file_call(me_call) if me_call and self.net is not None and self.net.connected else ""
+        keys = ([me] if me else []) + sorted((set(on) | set(heard)) - {me, ""})
+        names = {}
+        for k in keys:
+            names[k] = me_call if k == me else (on[k]["call"] if k in on else heard[k][0])
+        cw = max([7] + [len(n) for n in names.values()])
+        rows_data = []
+        for k in keys[:120]:
+            c = names[k]
+            st = heard.get(k, (None, {}))[1]
+            kind = st.get("kind") or ""
+            if kind == "OK" and st.get("path"):
+                kind = "IMG"
+            tag = (" " + kind) if kind else ""
+            if k == me:
+                tx = self.tx_busy
+                txt = "● %-*s%s%6s%s" % (cw, c, "*" if tx else " ", self._mhz(getattr(self, "rig_freq", None)
+                                                                          or self._dial_hz()), "")
+                col = C_TX if tx else C_TEXT
+            elif k in on:
+                d = on[k]
+                tx = d.get("state") == "TX"
+                txt = "● %-*s%s%6s%s" % (cw, c, "*" if tx else " ", self._mhz(d.get("freq")), tag)
+                col = C_TX if tx else ("#6fa8ff" if kind == "IMG" else C_TEXT)
+            else:
+                old = now - st.get("time", 0) > 1800
+                f = st.get("hz")
+                txt = "○ %-*s %6s%s" % (cw, c, self._mhz(f) if f else (st.get("dial") or "").replace(",", "."), tag)
+                col = "#7d8a7d" if old else ("#5a78b8" if kind == "IMG" else "#5f9a6a")
+            rows_data.append((c, txt, col, st.get("path")))
+        sig = tuple((t, col, p) for _, t, col, p in rows_data)
+        n = len(keys) - (1 if me else 0)
+        f = getattr(self, "rig_freq", None) or self._dial_hz()
+        self._cfg(self.lb_st, text="Stations (%d)%s" % (n, (" - " + self._mhz(f)) if f else ""))
         if sig == self._st_sig:                      # rien n'a changé
             return
         self._st_sig = sig
         rows = self.__dict__.setdefault("_st_rows", [])
-        colors = {"IMG": C_ACCENT, "TXT": C_WARN, "OK": C_OK, "ON": C_OK, "TX": C_TX}
-        for i, (call, st) in enumerate(items):
+        for i, (call, txt, col, p) in enumerate(rows_data):
             if i >= len(rows):
                 row = ctk.CTkButton(self.st_list, height=17, corner_radius=4, fg_color="transparent",
                                     hover_color=C_BORDER, anchor="w", text="",
                                     font=ctk.CTkFont(family="Consolas", size=11))
                 row.pack(fill="x")
                 rows.append(row)
-            live = now - st["time"] < 30 and not st.get("online")
-            kind = st.get("kind") or ""
-            p = st.get("path")
-            self._cfg(rows[i], text_color=colors.get(kind, C_TEXT) if kind else C_TEXT,
-                      text="%s %-8s %6s %-3s%s" % ("●" if st.get("online") else "•", call[:8], st.get("dial") or "",
-                                                  kind, "*" if live else ""))
-            if p:
-                rows[i].configure(command=lambda p=p: (self._show_file(p), self.tabs.set("RX")))
-            elif st.get("online"):
-                rows[i].configure(command=lambda c=call: self._net_show(c))
-            else:
-                rows[i].configure(command=None)
-        while len(rows) > len(items):
+            self._cfg(rows[i], text_color=col, text=txt)
+            rows[i].configure(command=lambda c=call, p=p: self._station_click(c, p))
+        while len(rows) > len(rows_data):
             r = rows.pop()
             self.__dict__.get("_wcache", {}).pop(id(r), None)
             r.destroy()
 
-    # ------------------------------------------------- 0.35 : stations en ligne (Internet, comme HFImage)
+    def _dial_hz(self):
+        try:
+            return int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
+        except (ValueError, AttributeError):
+            return None
+
+    def _station_click(self, call, path):
+        """Clic sur une station : son détail dans le Journal (comme le double-clic d'HFImage) ;
+        si on a reçu une image d'elle, elle s'affiche."""
+        if path:
+            self._show_file(path)
+            self.tabs.set("RX")
+        k = hframe.file_call(call)
+        name = self.opnames.get(k) or (self.v_opname.get().strip() if k == hframe.file_call(
+            self.callsign() or "#") else "")
+        parts = [call + ((" " + name) if name else "")]
+        d = next((x for x in self.online.values() if hframe.file_call(str(x.get("call") or "")) == k), None)
+        if d:
+            parts.append(tr("en ligne") + ((", %s MHz" % self._mhz(d["freq"])) if d.get("freq") else "")
+                         + ((" — " + tr("en émission")) if d.get("state") == "TX" else ""))
+        loc = (d or {}).get("loc") or self.locs.get(k)
+        if loc:
+            parts.append(loc)
+        st = next((v for c, v in self.stations.items() if hframe.file_call(c) == k), None)
+        if st:
+            parts.append(tr("entendue à {0}").format(time.strftime("%H:%M", time.localtime(st["time"]))))
+            if st.get("dial"):
+                parts.append(st["dial"] + " MHz")
+            if st.get("snr") is not None:
+                parts.append("S/N %+.0f dB" % st["snr"])
+            what = {"IMG": "image", "TXT": "message", "OK": "Rx OK"}.get(st.get("kind"))
+            if st.get("path"):
+                what = "image"
+            if what:
+                parts.append(tr(what))
+        r = next((r for r in self.rxok if hframe.file_call(r["call"]) == k), None)
+        if r:
+            parts.append(tr("a reçu votre image") + " (%+d dB)" % r["snr"])
+        self.log(" — ".join(parts))
+        self.set_status(" — ".join(parts))
     def _net_card(self, p):
         c = card(p, "Internet : stations en ligne (comme EasyPal)", C_ACCENT)
         g = ctk.CTkFrame(c, fg_color="transparent")
@@ -1742,7 +1809,7 @@ class App(ctk.CTk):
             except (ValueError, AttributeError):
                 f = None
         return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.tx_busy else "RX",
-                    app="TxPix", ver=VERSION)
+                    app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16])
 
     def net_start(self):
         """(Re)lance la présence sur Internet selon les réglages."""
@@ -1773,6 +1840,9 @@ class App(ctk.CTk):
             self._net_tick_on = True
             self.after(5000, self._net_tick)
 
+    def _net_last_reset(self):
+        self._net_last = None                     # republie (prénom changé)
+
     def _net_tick(self):
         """Toutes les 5 s : republie si la fréquence ou l'état change, et au moins chaque minute ;
         retire les stations qui ne se sont plus signalées depuis 5 min."""
@@ -1781,8 +1851,10 @@ class App(ctk.CTk):
         now = time.time()
         if net is not None and net.connected:
             info = self._net_info()
-            key = (info["freq"], info["state"], info["loc"], info["fc"])
+            key = (info["freq"], info["state"], info["loc"], info["fc"], info["name"])
             if key != getattr(self, "_net_last", None) or now - getattr(self, "_net_sent", 0) > 60:
+                if key != getattr(self, "_net_last", None):
+                    self.after_idle(self._fill_stations)      # notre ligne (fréquence, émission)
                 self._net_last, self._net_sent = key, now
                 threading.Thread(target=lambda: net.update(**info), daemon=True).start()
         old = [k for k, d in self.online.items() if now - float(d.get("seen") or 0) > presence.STALE_S]
@@ -1796,10 +1868,20 @@ class App(ctk.CTk):
         if d is None:
             self.online.pop(key, None)
         else:
+            call = str(d.get("call") or key).upper()
+            name = str(d.get("name") or "").strip()
+            if name and self.opnames.get(hframe.file_call(call)) != name.title()[:16]:
+                self.opnames[hframe.file_call(call)] = name.title()[:16]
+                self.after_idle(self._fill_rxok)
+            new = not any(str(x.get("call") or "").upper() == call for x in self.online.values())
             d = dict(d, seen=time.time())
             self.online[key] = d
             if d.get("loc"):
-                self._note_loc(str(d.get("call") or key), d.get("loc"))
+                self._note_loc(call, d.get("loc"))
+            if new:                               # 0.36 : comme HFImage
+                f = d.get("freq")
+                self.log("%s : %s%s%s" % (tr("En ligne"), call, (" (%s)" % d["loc"]) if d.get("loc") else "",
+                                          (" — %.3f MHz" % (f / 1e6)).replace(".", ",") if f else ""))
         self._fill_stations()
         self._net_label()
 
@@ -1847,14 +1929,25 @@ class App(ctk.CTk):
             self.lb_net.configure(text=txt, text_color=col)
 
     def _fill_rxok(self):
+        """0.36 : comme HFImage : une ligne par station (dernier report), par ordre alphabétique,
+        « INDICATIF  +18 dB  Prénom », en couleur selon le report (couleurs de la carte)."""
+        last = {}
+        for ok in self.rxok:                      # du plus récent au plus ancien
+            last.setdefault(hframe.file_call(ok["call"]), ok)
+        keys = sorted(last)
+        rw = max([7] + [len(last[k]["call"]) for k in keys])
         for w in self.ok_list.winfo_children():
             w.destroy()
-        for ok in self.rxok[:40]:
-            ctk.CTkLabel(self.ok_list, height=17, text_color=C_OK, anchor="w",
+        for k in keys[:80]:
+            ok = last[k]
+            name = self.opnames.get(k, "")
+            if len(name) > 10:
+                name = name[:9] + "."
+            ctk.CTkLabel(self.ok_list, height=17, text_color=rxokmap.snr_color(ok["snr"]), anchor="w",
                          font=ctk.CTkFont(family="Consolas", size=11),
-                         text="%-7s %+d" % (ok["call"][:7], ok["snr"])).pack(fill="x")
-        self.lb_okn.configure(text="Rx OK (%d)" % len(self.rxok))
-
+                         text="%-*s %s%s" % (rw, ok["call"], ("%+d dB" % ok["snr"]).rjust(6),
+                                             (" " + name) if name else "")).pack(fill="x")
+        self.lb_okn.configure(text="Rx OK (%d)" % len(keys))
     def _dial_text(self):
         f = getattr(self, "rig_freq", None)
         if f:
@@ -1972,9 +2065,15 @@ class App(ctk.CTk):
         g = ctk.CTkFrame(st, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 14))
         ctk.CTkLabel(g, text="Indicatif", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
-        e = ctk.CTkEntry(g, textvariable=self.v_call, width=140)
-        e.grid(row=0, column=1, sticky="w", padx=12)
+        cf = ctk.CTkFrame(g, fg_color="transparent")
+        cf.grid(row=0, column=1, columnspan=2, sticky="w", padx=12)
+        e = ctk.CTkEntry(cf, textvariable=self.v_call, width=120)
+        e.pack(side="left")
         e.bind("<FocusOut>", lambda ev: (self.save_conf(), self._update_pills()))
+        ctk.CTkLabel(cf, text="Prénom", text_color=C_MUTED).pack(side="left", padx=(14, 6))   # 0.36
+        en = ctk.CTkEntry(cf, textvariable=self.v_opname, width=100)
+        en.pack(side="left")
+        en.bind("<FocusOut>", lambda ev: (self.save_conf(), self._net_last_reset()))
         ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
         self.lb_fc = ctk.CTkLabel(g, text="%d Hz" % self.v_fc.get(), width=80)
         fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=180, command=self._fc_moved)
@@ -2674,6 +2773,7 @@ class App(ctk.CTk):
         c = self.conf
         try:
             c["callsign"] = self.callsign()
+            c["opname"] = self.v_opname.get().strip()[:16]
             c["fc"] = int(self.v_fc.get())
             c["size"] = self.v_size.get()
             c["quality"] = int(self.v_qual.get())
@@ -4240,7 +4340,8 @@ class App(ctk.CTk):
 
     def _got_rxok(self, ok):
         self._note_loc(ok["from"], ok.get("loc"))
-        self._add_station(ok["from"] or "?", ok.get("snr"), None, "OK")
+        if not ok.get("net"):                     # 0.36 : par Internet, la station n'a pas été « entendue »
+            self._add_station(ok["from"] or "?", ok.get("snr"), None, "OK")
         me = hframe.file_call(self.callsign() or "#")
         if hframe.file_call(ok["to"]) == me and ok["crc"] in self.sent:
             if not any(r["call"] == ok["from"] and r["crc"] == ok["crc"] for r in self.rxok):
