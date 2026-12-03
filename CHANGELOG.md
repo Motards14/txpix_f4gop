@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43.5 — barre de la carte
+- Carte des Rx OK : la période et les cases « Stations en ligne » / « Stations entendues aussi »
+  passent sur une deuxième ligne ; plus rien n'est coupé, quelle que soit la langue.
+
 ## Version 0.43.4 — supprimer des images
 - Clic droit sur une image des « 30 dernières RX » ou « 30 dernières TX » : « Supprimer cette
   image » et « Vider la liste RX… / TX… » (toutes les images de ce dossier). Une question est

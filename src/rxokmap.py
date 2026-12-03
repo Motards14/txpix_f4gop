@@ -161,7 +161,7 @@ class RxOkMap(ctk.CTkToplevel):
         self.fam = font_family or "Segoe UI"
         self.title("Carte des Rx OK — TxPix")
         self.geometry(app.conf.get("map_geom") or "1000x700")
-        self.minsize(640, 440)
+        self.minsize(720, 460)
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.pack(fill="x", padx=10, pady=(8, 4))
         ctk.CTkLabel(top, text="Carte des Rx OK", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
@@ -174,14 +174,17 @@ class RxOkMap(ctk.CTkToplevel):
         from lang import tr
         if not app.conf.get("map_v043"):         # 0.43 : d'origine, seulement qui a décodé la dernière image
             app.conf.update(map_v043=True, map_period="Dernière image", map_online=False, map_heard=False)
+        # 0.43.5 : période et cases sur une 2e ligne (plus rien de coupé, même en anglais)
+        row2 = ctk.CTkFrame(self, fg_color="transparent")
+        row2.pack(fill="x", padx=10, pady=(0, 6))
         self.v_period = ctk.StringVar(value=tr(app.conf.get("map_period", "Dernière image")))
-        ctk.CTkSegmentedButton(top, values=[tr(p) for p in PERIODS], variable=self.v_period,
-                               command=lambda v: self._changed()).pack(side="right", padx=8)
+        ctk.CTkSegmentedButton(row2, values=[tr(p) for p in PERIODS], variable=self.v_period,
+                               command=lambda v: self._changed()).pack(side="left")
         self.v_heard = tk.BooleanVar(value=bool(app.conf.get("map_heard", False)))
-        ctk.CTkCheckBox(top, text="Stations entendues aussi", variable=self.v_heard,
-                        command=self._changed).pack(side="right", padx=8)
+        ctk.CTkCheckBox(row2, text="Stations entendues aussi", variable=self.v_heard,
+                        command=self._changed).pack(side="right", padx=(8, 0))
         self.v_online = tk.BooleanVar(value=bool(app.conf.get("map_online", False)))    # 0.35
-        ctk.CTkCheckBox(top, text="Stations en ligne", variable=self.v_online,
+        ctk.CTkCheckBox(row2, text="Stations en ligne", variable=self.v_online,
                         command=self._changed).pack(side="right", padx=8)
         self.cv = tk.Canvas(self, bg=OCEAN, highlightthickness=0, bd=0)
         self.cv.pack(fill="both", expand=True, padx=10, pady=(0, 10))
