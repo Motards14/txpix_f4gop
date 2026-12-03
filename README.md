@@ -25,6 +25,15 @@ Dernière version : **[Releases → latest](https://github.com/Motards14/txpix_f
 4. Ensuite, **TxPix se met à jour tout seul** : un bandeau annonce chaque nouvelle version,
    « Mettre à jour » l'installe et relance le programme.
 
+## Soutenir TxPix / Support TxPix
+
+TxPix est **gratuit** et le restera. Si le programme vous plaît et que vous voulez soutenir son développement, un don est possible par PayPal :
+👉 **[paypal.me/F4GOP](https://www.paypal.com/paypalme/F4GOP)**
+
+*TxPix is **free** and will stay free. If you enjoy it and wish to support its development, you can make a donation with PayPal:* 👉 **[paypal.me/F4GOP](https://www.paypal.com/paypalme/F4GOP)**
+
+Merci ! / Thank you! — 73, Denis F4GOP
+
 ## Principe
 
 - **Émission** : l'image est déposée par FTP sur votre site et vérifiée par son lien public, puis

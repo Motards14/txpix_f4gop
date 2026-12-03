@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.43.2"
+VERSION = "0.43.3"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -324,6 +324,7 @@ def draw_logo(size, color, bg=None):
 WF_LUT = colormap(np.arange(256) / 255.0)          # 0.23 : couleurs de la cascade par table (rapide)
 
 
+DONATE_URL = "https://www.paypal.com/paypalme/F4GOP"     # 0.43.3 : ⚙ → Soutenir TxPix (don), comme HFImage
 DEDICATION = ("TxPix est dédié à Richard B. Come, W3WVG (Dick), d'Erie, Pennsylvanie, USA, auteur "
               "d'EZ Pix et de Digi-Sites, en remerciement pour son travail au service des radioamateurs "
               "qui échangent des images.")
@@ -4647,6 +4648,7 @@ class App(ctk.CTk):
                       command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
         m.add_command(label="Sites des stations…", command=self.show_sites)                 # 0.43
         m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
+        m.add_command(label="Soutenir TxPix (don)…", command=lambda: webbrowser.open(DONATE_URL))   # 0.43.3
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
         m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))
         m.add_command(label="À propos de TxPix", command=self.about)

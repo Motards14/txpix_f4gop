@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43.3 — soutenir TxPix
+- Roue crantée ⚙ → « Soutenir TxPix (don)… » : ouvre la page PayPal de F4GOP (comme HFImage).
+  TxPix reste gratuit.
+
 ## Version 0.43.2 — on voit que TxPix écoute
 - Après une émission, ou 2 min après la dernière annonce, la ligne sous les voyants indique
   « En écoute depuis 09:30 · 1 min 35 · dernière : M7WUV 09:28 » (le compteur avance) : la
