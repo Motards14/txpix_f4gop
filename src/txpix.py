@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.11"
+VERSION = "0.44.12"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1427,6 +1427,8 @@ class App(ctk.CTk):
                             width=52, anchor="e", height=26)
         sval.grid(row=0, column=2, sticky="se")
         self.bar["sm"] = (self.smeter, sval)
+        for w in (self.smeter, sval):                 # 0.44.12 : clic -> comment le S-mètre est lu
+            w.bind("<Button-1>", self._sm_click)
         for r, (key, lbl, color) in enumerate((("lvl", "RX", C_OK), ("snr", "SNR", C_WARN)), start=1):
             ctk.CTkLabel(g, text=lbl, text_color=C_MUTED, font=small, width=40, anchor="w", height=15).grid(
                 row=r, column=0, sticky="w")
@@ -1626,9 +1628,10 @@ class App(ctk.CTk):
             self._pb(pb, 0)
             self._cfg(val, text="—")
         pb, val = self.bar["sm"]
-        if self.rig_smeter is not None:
-            self._pb(pb, (self.rig_smeter + 54) / 6 / (9 + 60 / 6))
-            self._cfg(val, text=radio.s_text(self.rig_smeter))
+        smv = self._sm_value(now)
+        if smv is not None:
+            self._pb(pb, (smv + 54) / 6 / (9 + 60 / 6))
+            self._cfg(val, text=radio.s_text(smv))
         else:
             self._pb(pb, 0)
             self._cfg(val, text="—")
@@ -2354,38 +2357,73 @@ class App(ctk.CTk):
         threading.Thread(target=run, daemon=True).start()
 
     def _rig_poll(self):
-        """Lit la fréquence du poste toutes les 2 s (si une liaison CAT est réglée)."""
+        """0.44.12 : S-mètre lu toutes les 0,5 s ; fréquence et mode toutes les 2 s (port CAT ménagé)."""
+        n = 0
         while True:
-            time.sleep(2)
+            time.sleep(0.5)
+            n += 1
             if radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
-                self.rig_freq = self.rig_mode = None
+                self.rig_freq = self.rig_mode = self.rig_smeter = None
                 continue
-            if self.tx_busy:                      # on garde la dernière fréquence lue
+            if self.tx_busy:                      # on garde la dernière fréquence lue, S-mètre figé
                 continue
+            full = n % 4 == 0 or self.rig_freq is None
             try:
                 with self.rig_lock:
                     r = self._rig_open()
-                    f = r.freq() if r is not None else None
-                    try:
-                        md = r.mode() if r is not None else None
-                    except Exception:
-                        md = None
+                    if full:
+                        f = r.freq() if r is not None else None
+                        try:
+                            md = r.mode() if r is not None else None
+                        except Exception:
+                            md = None
                     sm = None
                     if r is not None and not self.tx_busy:
                         try:
                             sm = r.smeter()
                         except Exception:
                             sm = None
-                self.rig_freq = f
-                self.rig_mode = md
+                if full:
+                    self.rig_freq = f
+                    self.rig_mode = md
                 self.rig_smeter = sm
+                self.sm_info = getattr(r, "sm_info", "") if r is not None else ""
                 self.rig_err = None
             except Exception as e:
-                self.rig_freq = self.rig_mode = None
+                self.rig_freq = self.rig_mode = self.rig_smeter = None
                 self.rig_err = str(e)
                 time.sleep(8)
-            self.ui(self._update_pills)
+            if full:
+                self.ui(self._update_pills)
 
+    def _sm_value(self, now):
+        """0.44.12 : S-mètre affiché, comme une aiguille : monte tout de suite, redescend en ~1 s ;
+        plus la correction réglée (Réglages → Poste radio)."""
+        raw = self.rig_smeter
+        if raw is None:
+            self._sm_disp = None
+            return None
+        try:
+            raw = raw + float(self.radio_cfg.get("sm_corr") or 0)
+        except (TypeError, ValueError):
+            pass
+        d, t = getattr(self, "_sm_disp", None), getattr(self, "_sm_t", now)
+        self._sm_t = now
+        if d is None or raw >= d:
+            d = raw
+        else:
+            d = raw + (d - raw) * math.exp(-(now - t) / 0.35)
+        self._sm_disp = d
+        return d
+
+    def _sm_click(self, _e=None):
+        """0.44.12 : clic sur le S-mètre : comment il a été lu (journal)."""
+        info = getattr(self, "sm_info", "") or tr("pas de S-mètre lu par le CAT")
+        d = getattr(self, "_sm_disp", None)
+        corr = self.radio_cfg.get("sm_corr") or 0
+        self.log(tr("S-mètre : {0}").format(info) + ((" ; " + tr("correction {0:+g} dB").format(float(corr)))
+                                                     if corr else "") +
+                 (" -> %s" % radio.s_text(d) if d is not None else ""))
 
     # -------------------------------------------------------- page simulation
     def _page_sim(self, parent):

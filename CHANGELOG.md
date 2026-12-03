@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.12 — S-mètre plus juste et plus réactif
+- S-mètre lu toutes les 0,5 s (avant : 2 s) ; il monte tout de suite et redescend en environ 1 s,
+  comme une aiguille. Fréquence et mode restent lus toutes les 2 s.
+- TS-990S / TS-890S : table d'étalonnage de Hamlib (S1 = 4, S3 = 11, S5 = 19, S7 = 27, S9 = 35).
+- Clic sur le S-mètre : le journal dit comment il est lu (Kenwood direct, commande, valeur brute,
+  ou par Hamlib / HFImage).
+- Réglages → Poste radio : « Correction du S-mètre (dB) », de -30 à +30.
+
 ## Version 0.44.11 — dossier de TxPix rangé
 - Les GIF de la carte (« Coller en TX ») vont dans le dossier « Cartes Rx OK », et les copies faites
   par « Effacer le log » dans « Sauvegardes du log ». Ceux déjà à la racine du dossier TxPix y sont

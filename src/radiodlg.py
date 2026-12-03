@@ -204,6 +204,16 @@ class RadioDialog(tk.Toplevel):
         ttk.Label(p, text="DTR / RTS : interface PTT à côté du poste\n(sur un autre port COM, ou celui du CAT).",
                   foreground="#555", justify="left").grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
+        # TxPix 0.44.12 : correction du S-mètre
+        sm = ttk.LabelFrame(R, text="S-mètre", padding=8)
+        sm.pack(fill="x", pady=(8, 0))
+        ttk.Label(sm, text="Correction du S-mètre (dB)").grid(row=0, column=0, sticky="w")
+        ttk.Spinbox(sm, from_=-30, to=30, increment=1, width=6, textvariable=self.v["sm_corr"]).grid(
+            row=0, column=1, sticky="w", padx=6)
+        ttk.Label(sm, text="Si TxPix n'affiche pas comme le poste (ex. -18 : S5 -> S2).\n"
+                           "Un clic sur le S-mètre de TxPix dit comment il est lu (journal).",
+                  foreground="#555", justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
         a = ttk.LabelFrame(R, text="Source audio en émission", padding=8)
         a.pack(fill="x", pady=(8, 0))
         self.audio_frame = a

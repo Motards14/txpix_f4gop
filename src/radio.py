@@ -106,7 +106,9 @@ DEFAULTS = {"rig": "none", "port": "", "baud": 115200, "data_bits": "default", "
             # 1.65 : partage du poste avec d'autres logiciels (WSJT-X, logger…) par Hamlib NET rigctl
             "share": False, "share_port": 4532,
             # 1.78 : S-mètre du poste dans le panneau (lu par CAT avec la fréquence, en réception)
-            "smeter": True}
+            "smeter": True,
+            # TxPix 0.44.12 : correction du S-mètre affiché (dB), si le poste et TxPix ne disent pas pareil
+            "sm_corr": 0}
 CUSTOM_KEYS = ("cmd_init1", "cmd_init2", "cmd_ptt_on", "cmd_ptt_off", "cmd_exit1", "cmd_exit2")
 
 
@@ -235,9 +237,19 @@ def civ_addr(cfg):
     return v if v is not None and 0 < v < 0xE0 else None
 
 
+# TxPix 0.44.12 : table d'étalonnage de Hamlib (rigs/kenwood/ts990s.c), aussi pour le TS-890S (même échelle 0-70)
+KENWOOD_70_CAL = ((0, -54), (4, -48), (11, -36), (19, -24), (27, -12), (35, 0), (70, 60))
+
+
 def kenwood_db(raw, model):
     """Valeur brute du S-mètre Kenwood (SM) -> dB par rapport à S9."""
-    full = 70 if model in ("TS-890S", "TS-990S") else 30
+    if model in ("TS-890S", "TS-990S"):
+        raw = max(0, min(70, raw))
+        for (r0, d0), (r1, d1) in zip(KENWOOD_70_CAL, KENWOOD_70_CAL[1:]):
+            if raw <= r1:
+                return round(d0 + (d1 - d0) * (raw - r0) / (r1 - r0))
+        return 60
+    full = 30
     s9 = full / 2
     raw = max(0, min(full, raw))
     return round(-54 + 54 * raw / s9) if raw <= s9 else round(60 * (raw - s9) / (full - s9))
@@ -602,7 +614,10 @@ class KenwoodRig(RigBase):
             r = self.query(c, 0.4)
             if r.startswith("SM") and r.endswith(";") and r[-5:-1].isdigit():
                 self._sm_cmd = c
-                return kenwood_db(int(r[-5:-1]), self.model)
+                db = kenwood_db(int(r[-5:-1]), self.model)
+                self.sm_info = "Kenwood direct %s, commande %s, valeur brute %s -> %+d dB" % (
+                    self.model or "?", c.rstrip(";"), r[-5:-1], db)       # TxPix 0.44.12
+                return db
             self.last_reply = (r or "(rien)")[:40]
         return None
 
@@ -860,9 +875,11 @@ class RigctlRig(RigBase):
         except RuntimeError:
             return None
         try:
-            return int(round(float(r[0].replace(",", "."))))
+            db = int(round(float(r[0].replace(",", "."))))
         except (ValueError, IndexError):
             return None
+        self.sm_info = "%s (Hamlib), STRENGTH %+d dB" % (getattr(self, "label", "") or self.model or "Hamlib", db)
+        return db
 
     def set_freq(self, hz):
         if not self._ok(f"F {int(hz)}"):
