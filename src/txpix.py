@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.1"
+VERSION = "0.44.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1115,6 +1115,9 @@ class App(ctk.CTk):
         self.option_add("*Listbox.foreground", fg)
         self.option_add("*Text.background", field)
         self.option_add("*Text.foreground", fg)
+        # 0.44.2 : curseur (barre qui clignote) de la couleur du texte : il était noir sur fond sombre
+        # (zones de texte seulement : les cases de saisie tk gardent leur fond blanc et leur curseur noir)
+        self.option_add("*Text.insertBackground", fg)
         self.option_add("*Label.background", bg)
         self.option_add("*Label.foreground", fg)
         self.option_add("*Frame.background", bg)

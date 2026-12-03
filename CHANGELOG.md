@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.2 — curseur visible
+- Le curseur (la petite barre qui clignote) des zones de texte (bulles, carte QSL…) prend la
+  couleur du texte : depuis la 0.44, il était noir sur fond sombre, donc invisible.
+- Nouvel essai automatique avant chaque publication : curseur visible sur le fond.
+
 ## Version 0.44.1 — correction : images impossibles à charger
 - Si le texte inclus sur l'image (« Txt inclus ») contenait un retour à la ligne, plus aucune
   image ne se chargeait (« can't measure length of multiline text »). Les retours à la ligne

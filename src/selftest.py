@@ -120,6 +120,19 @@ def gui(app_class, path):
                     app.v_txtinc.set(False)
                 except Exception:
                     errs.append("texte inclus : " + traceback.format_exc())
+                try:                              # 0.44.2 : curseur visible dans les zones de texte
+                    import tkinter as tk
+                    app._style_ttk()
+                    top = tk.Toplevel(app)
+                    for w in (tk.Text(top), tk.Entry(top)):
+                        bg, cur = (top.winfo_rgb(w.cget(k)) for k in ("background", "insertbackground"))
+                        if abs(sum(bg) - sum(cur)) < 3 * 0x4000:
+                            errs.append("curseur invisible : %s sur %s" % (w.cget("insertbackground"),
+                                                                           w.cget("background")))
+                    top.destroy()
+                    lines.append("Curseur des zones de texte : OK")
+                except Exception:
+                    errs.append("curseur : " + traceback.format_exc())
                 mod = sys.modules.get(app_class.__module__)
                 lines.append("Dossier : %s" % getattr(mod, "DATA_DIR", "?"))
                 app.after(500, lambda: app.on_close())
