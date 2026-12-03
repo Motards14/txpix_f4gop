@@ -62,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.40"
+VERSION = "0.41"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -873,6 +873,11 @@ class App(ctk.CTk):
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
         self.after(1200, self.net_start)          # 0.35 : stations en ligne
+        for old, new in getattr(self, "_dev_note", []):
+            self.log(tr("Carte son : {0} remplacée par {1} (même carte, sans doublons)").format(old, new))
+        self._dev_note = []
+        if getattr(self, "_fc_reset_from", None):
+            self.log(tr("Fréquence centrale remise à 1500 Hz (elle était à {0} Hz)").format(self._fc_reset_from))
         ures = updater.cleanup()
         if ures == "ok":
             self.log(tr("Mise à jour installée : TxPix {0}").format(VERSION))
@@ -1061,7 +1066,12 @@ class App(ctk.CTk):
             except Exception:
                 self.conf["opname"] = ""
         self.v_opname = ctk.StringVar(value=self.conf.get("opname", ""))      # 0.36 : prénom
-        self.v_fc = tk.IntVar(value=int(self.conf.get("fc", 1500)))
+        fc0 = int(self.conf.get("fc", 1500))
+        self._fc_reset_from = None
+        if fc0 != 1500 and not self.conf.get("keep_fc", False):     # 0.41 : 1500 Hz à chaque lancement
+            self._fc_reset_from, fc0 = fc0, 1500
+            self.conf["fc"] = 1500
+        self.v_fc = tk.IntVar(value=fc0)
         self.v_loc = ctk.StringVar(value=self.conf.get("locator", ""))
         self.v_wfc = ctk.StringVar(value=tr(self.conf.get("wf_contrast", "Normal")))
         self.v_mtr = tk.BooleanVar(value=bool(self.conf.get("msg_translate", True)))
@@ -2094,12 +2104,23 @@ class App(ctk.CTk):
         en.grid(row=1, column=1, sticky="w", padx=12)
         en.bind("<FocusOut>", lambda ev: (self.save_conf(), self._net_last_reset()))
         ctk.CTkLabel(g, text="Fréquence centrale", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
-        self.lb_fc = ctk.CTkLabel(g, text="%d Hz" % self.v_fc.get(), width=80)
-        fs = ctk.CTkSlider(g, from_=800, to=2200, number_of_steps=28, width=150, command=self._fc_moved)
-        fs.grid(row=2, column=1, sticky="w", padx=12)
+        ff = ctk.CTkFrame(g, fg_color="transparent")
+        ff.grid(row=2, column=1, columnspan=2, sticky="w", padx=12)
+        fs = ctk.CTkSlider(ff, from_=800, to=2200, number_of_steps=28, width=130, command=self._fc_moved)
+        fs.pack(side="left")
         fs.set(self.v_fc.get())
         self.fc_slider = fs
-        self.lb_fc.grid(row=2, column=2)
+        self.lb_fc = ctk.CTkLabel(ff, text="%d Hz" % self.v_fc.get(), width=64)
+        self.lb_fc.pack(side="left", padx=(8, 0))
+        fr = ctk.CTkFrame(g, fg_color="transparent")             # 0.41
+        fr.grid(row=3, column=1, columnspan=2, sticky="w", padx=12, pady=(0, 4))
+        ctk.CTkButton(fr, text="1500 Hz", width=80, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=self.fc_default).pack(side="left")
+        self.v_keepfc = tk.BooleanVar(value=bool(self.conf.get("keep_fc", False)))
+        ctk.CTkCheckBox(fr, text="Garder au prochain lancement", variable=self.v_keepfc, checkbox_width=16,
+                        checkbox_height=16, font=ctk.CTkFont(size=11),
+                        command=lambda: (self.conf.update(keep_fc=bool(self.v_keepfc.get())), self.save_conf())
+                        ).pack(side="left", padx=10)
         ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=8, column=0, sticky="w", pady=6)
         el = ctk.CTkEntry(g, textvariable=self.v_loc, width=100)
         el.grid(row=8, column=1, sticky="w", padx=12)
@@ -2155,6 +2176,11 @@ class App(ctk.CTk):
                       command=self.rescan_audio).pack(side="left")
         ctk.CTkButton(bf, text="Tester la sortie (1 kHz)", width=170, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.test_audio).pack(side="left", padx=8)
+        self.v_allapi = tk.BooleanVar(value=bool(self.conf.get("audio_all_apis", False)))      # 0.41
+        ctk.CTkCheckBox(g, text="Afficher tous les pilotes", variable=self.v_allapi,
+                        checkbox_width=16, checkbox_height=16, font=ctk.CTkFont(size=11),
+                        command=lambda: (self.conf.update(audio_all_apis=bool(self.v_allapi.get())),
+                                         self.rescan_audio())).grid(row=9, column=1, sticky="w", padx=12, pady=(6, 2))
         ctk.CTkLabel(g, text="Kenwood : « Haut-parleurs (USB Audio CODEC) » et\n"
                              "« Microphone (USB Audio CODEC) », de préférence en [MME].\n"
                              "Réglez le niveau pour que l'ALC ne bouge pas.",
@@ -2712,19 +2738,55 @@ class App(ctk.CTk):
                                   if ok else "Pas encore réglé : nécessaire pour envoyer des images.")
 
     # ------------------------------------------------------------- aides
+    # 0.41 : Windows présente chaque carte une fois par pilote (MME, DirectSound, WASAPI, WDM-KS) :
+    # on ne garde que MME (conseillé pour les Kenwood), sans les entrées « bis » de Windows
+    ALIASES = ("mappeur de sons microsoft", "microsoft sound mapper", "pilote de capture audio principal",
+               "pilote de son principal", "primary sound capture driver", "primary sound driver")
+
+    @staticmethod
+    def _dev_key(label):
+        """Nom de la carte sans numéro ni pilote, en minuscules, espaces réduits, 31 lettres (MME coupe)."""
+        name = label.split(":", 1)[-1]
+        name = name.rsplit("  [", 1)[0] if "  [" in name else name
+        return " ".join(name.lower().split())[:31]
+
     def _devices(self, out):
         res = []
         try:
+            apis = [a["name"] for a in sd.query_hostapis()]
+            show_all = bool(self.conf.get("audio_all_apis", False))
+            has_mme = any("MME" in a for a in apis)
+            seen = set()
             for i, d in enumerate(sd.query_devices()):
                 n = d["max_output_channels"] if out else d["max_input_channels"]
-                if n > 0:
-                    api = sd.query_hostapis(d["hostapi"])["name"]
-                    res.append("%d : %s  [%s]" % (i, d["name"], api))
+                if n <= 0:
+                    continue
+                api = apis[d["hostapi"]]
+                label = "%d : %s  [%s]" % (i, d["name"], api)
+                if not show_all:
+                    if has_mme and "MME" not in api:
+                        continue
+                    k = self._dev_key(label)
+                    if any(k.startswith(a) for a in self.ALIASES) or k in seen:
+                        continue
+                    seen.add(k)
+                res.append(label)
         except Exception:
             pass
         return res
 
     # ------------------------------------------------- 0.37 : carte son (comme HFImage)
+    def fc_default(self):
+        """0.41 : fréquence centrale remise à 1500 Hz (la même chez tout le monde)."""
+        self.v_fc.set(1500)
+        if hasattr(self, "fc_slider"):
+            self.fc_slider.set(1500)
+            self.lb_fc.configure(text="1500 Hz")
+        self.save_conf()
+        self._restart_rx()
+        self._update_pills()
+        self.log(tr("Fréquence centrale : 1500 Hz"))
+
     def _qrm_toggled(self):
         self.conf["qrm_filter"] = bool(self.v_qrm.get())
         self.save_conf()
@@ -2777,6 +2839,13 @@ class App(ctk.CTk):
             name = saved.split(":", 1)[-1].strip()
             for s in lst:
                 if s.split(":", 1)[-1].strip() == name:
+                    return s
+            # 0.41 : même carte sous un autre pilote (liste sans doublons) : on la retrouve par son nom
+            k = self._dev_key(saved)
+            for s in lst:
+                k2 = self._dev_key(s)
+                if len(min(k, k2, key=len)) >= 8 and (k.startswith(k2) or k2.startswith(k)):
+                    self._dev_note = getattr(self, "_dev_note", []) + [(saved, s)]
                     return s
         try:
             idx = sd.default.device[1 if out else 0]

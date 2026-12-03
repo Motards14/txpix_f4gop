@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.41 — cartes son sans doublons, 1500 Hz
+- Cartes son : chaque carte n'apparaît plus qu'une fois, en MME (conseillé pour les Kenwood), sans
+  « Mappeur de sons Microsoft » ni « Pilote de capture audio principal ». Case « Afficher tous les
+  pilotes » pour revoir DirectSound, WASAPI et WDM-KS. Une carte choisie dans un autre pilote est
+  retrouvée en MME (noté dans le Journal).
+- Fréquence centrale : TxPix repart à **1500 Hz** à chaque lancement (le décodeur ne cherche qu'à
+  ±190 Hz autour) ; bouton « 1500 Hz » et case « Garder au prochain lancement » dans Réglages → Station.
+
 ## Version 0.40 — mode d'emploi PDF
 - **Mode d'emploi** illustré en PDF, en français et en anglais (13 pages) : roue crantée ⚙ →
   « Mode d'emploi (PDF) » (français si TxPix est en français, sinon anglais). Aussi sur GitHub :
