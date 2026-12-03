@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.6 — OmniRig et DATA auto
+- OmniRig : toutes les commandes passent par un seul fil, celui qui a ouvert OmniRig. Avant, DATA
+  auto appelé pendant l'émission échouait (« interface marshalled for a different thread ») : le
+  poste restait en USB phonie, prenait le son du micro, et les WAV ne partaient pas (signalé par
+  M7WUV). Nouveau test automatique avec un faux OmniRig aussi strict que le vrai.
+- Si DATA auto échoue quand même, le journal prévient que le son risque de ne pas être émis.
+- Le Rx OK envoyé par radio part sans begin.wav / end.wav (environ 7 s au lieu de 16 s).
+
 ## Version 0.44.5 — mesure détaillée de la réception
 - « Mesurer la vitesse » en deux moitiés : 10 s avec le décodeur, puis 10 s décodeur en pause
   (l'écoute et la cascade continuent ; le décodage reprend juste après), pour voir ce que le

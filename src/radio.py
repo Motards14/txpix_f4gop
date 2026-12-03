@@ -16,6 +16,7 @@ import os
 import socket
 import subprocess
 import sys
+import queue
 import threading
 import time
 import zipfile
@@ -1199,31 +1200,65 @@ class OmniRigRig(RigBase):
              0x10000000: "DIG-L", 0x20000000: "AM", 0x40000000: "FM"}
 
     def __init__(self, cfg, rig_no):
+        # TxPix 0.44.6 : OmniRig est un objet COM « à appartement » : il ne doit être appelé que par
+        # le fil qui l'a créé (sinon : « interface marshalled for a different thread », et DATA auto
+        # ne passe pas le poste en DATA). Tout passe donc par UN fil dédié, qui crée l'objet.
+        self._q = queue.Queue()
+        self.port = f"OmniRig {rig_no}"
+        self.model = f"OmniRig {rig_no}"
+        ready = queue.Queue()
+        self._th = threading.Thread(target=self._com_loop, args=(rig_no, ready), daemon=True,
+                                    name="OmniRig")
+        self._th.start()
+        err = ready.get(timeout=20)
+        if err is not None:
+            raise RuntimeError(f"OmniRig n'est pas installé ou ne démarre pas : {err}")
+        self.lock = threading.Lock()
+
+    def _com_loop(self, rig_no, ready):
         try:
+            import comtypes
             import comtypes.client
             comtypes.CoInitialize()
             self.omni = comtypes.client.CreateObject("OmniRig.OmniRigX", dynamic=True)
+            self.rig = self.omni.Rig1 if rig_no == 1 else self.omni.Rig2
+            try:
+                self.model = f"OmniRig {rig_no} ({self.rig.RigType})"
+            except Exception:
+                pass
         except Exception as e:
-            raise RuntimeError(f"OmniRig n'est pas installé ou ne démarre pas : {e}")
-        self.rig = self.omni.Rig1 if rig_no == 1 else self.omni.Rig2
-        self.port = f"OmniRig {rig_no}"
-        self.lock = threading.Lock()
-        try:
-            self.model = f"OmniRig {rig_no} ({self.rig.RigType})"
-        except Exception:
-            self.model = f"OmniRig {rig_no}"
-        self._tid = threading.get_ident()
+            ready.put(e)
+            return
+        ready.put(None)
+        while True:
+            item = self._q.get()
+            if item is None:
+                break
+            fn, box = item
+            try:
+                box.put((True, fn()))
+            except Exception as e:
+                box.put((False, e))
 
     def _call(self, fn):
-        # OmniRig est un objet COM : chaque fil doit initialiser COM
-        if threading.get_ident() != self._tid:
-            import comtypes
-            try:
-                comtypes.CoInitialize()
-            except OSError:
-                pass
-        with self.lock:
+        """Exécute fn dans le fil d'OmniRig et rend son résultat (ou relance son erreur)."""
+        if threading.current_thread() is self._th:
             return fn()
+        box = queue.Queue()
+        self._q.put((fn, box))
+        try:
+            ok, res = box.get(timeout=10)
+        except queue.Empty:
+            raise RuntimeError("OmniRig ne répond pas")
+        if not ok:
+            raise res
+        return res
+
+    def close(self):
+        try:
+            self._q.put(None)
+        except Exception:
+            pass
 
     def freq(self):
         f = self._call(lambda: int(self.rig.Freq))

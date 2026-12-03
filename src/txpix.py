@@ -72,7 +72,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.5"
+VERSION = "0.44.6"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4046,6 +4046,8 @@ class App(ctk.CTk):
             return m
         except Exception as e:
             self.ui(self.log, "DATA auto : %s" % e)
+            self.ui(self.log, tr("ATTENTION : DATA auto impossible, le poste est resté en phonie : le son de la "
+                                 "carte risque de ne pas être émis (passez le poste en DATA à la main)."))
             return None
 
     def _data_auto_off(self, rig, side):
@@ -4068,10 +4070,10 @@ class App(ctk.CTk):
             time.sleep(0.3)
         self.ui(self.log, "DATA auto : retour en %s non confirmé (mode lu : %s)" % (side, m or "?"))
 
-    def _tx_frames(self, payload, n, what):
+    def _tx_frames(self, payload, n, what, wrap_wav=True):
         b, fc, lvl = self.baud(), int(self.v_fc.get()), float(self.v_lvl.get())
         tx = modem.TxStream(modem.transmission_bits([payload] * n, b), b, fc, fs=FS_CARD, amplitude=lvl)
-        return self._transmit(tx.read(tx.total), what)
+        return self._transmit(tx.read(tx.total), what, wrap_wav)
 
     def stop_tx(self):
         self.stop_tx_flag.set()
@@ -4632,7 +4634,7 @@ class App(ctk.CTk):
         self.pending_ok = None
         self.btn_ok.configure(state="disabled", text="✓  Rx OK envoyé à %s" % to, fg_color=C_CARD)
         payload = hframe.encode_rxok(self.callsign(), to, crc, snr, self.my_loc())
-        self._start_tx(self._tx_frames, payload, 1, "Rx OK pour %s" % to)
+        self._start_tx(self._tx_frames, payload, 1, "Rx OK pour %s" % to, False)   # 0.44.6 : sans begin/end.wav
         if self.net is not None and self.net.connected:          # 0.35 : aussi par Internet
             self.net.send_rxok(to, crc, None if snr is None else int(round(snr)), self.my_loc())
 
