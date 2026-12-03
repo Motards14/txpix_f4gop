@@ -323,12 +323,20 @@ class SitesWindow(tk.Toplevel):
     def _tick(self):
         if self._closing or not self.winfo_exists():
             return
-        self.refresh()
+        if not getattr(self, "_hidden", False):   # TxPix 0.44.3 : cachée -> rien n'est relu
+            self.refresh()
         self.after(15000, self._tick)
 
     def alive(self):
         return not self._closing and self.winfo_exists()
 
     def close(self):
-        self._closing = True
-        self.destroy()
+        """TxPix 0.44.3 : cachée (pas détruite) : elle se rouvre tout de suite."""
+        self._hidden = True
+        self.withdraw()
+
+    def show(self):
+        self._hidden = False
+        self.deiconify()
+        self.lift()
+        self.refresh(force=True)

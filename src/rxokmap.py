@@ -649,6 +649,8 @@ class RxOkMap(ctk.CTkToplevel):
         self._later()
 
     def close(self):
+        """0.44.3 : la fenêtre est cachée (pas détruite) : elle se rouvre tout de suite.
+        L'animation est arrêtée tant qu'elle est cachée."""
         try:
             self.app.conf["map_geom"] = self.geometry()
             self.app.save_conf()
@@ -656,4 +658,13 @@ class RxOkMap(ctk.CTkToplevel):
             pass
         if self._job:
             self.after_cancel(self._job)
-        self.destroy()
+            self._job = None
+        self.withdraw()
+
+    def show(self):
+        """0.44.3 : réouverture d'une fenêtre cachée."""
+        self.deiconify()
+        if self._job is None:
+            self._tick()
+        self.to_front()
+        self.replay()

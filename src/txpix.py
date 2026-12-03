@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.2"
+VERSION = "0.44.3"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -782,6 +782,25 @@ class EditBridge:
         self._app.copy_tx_image()
 
 
+
+def _timed(label):
+    """0.44.3 : note le temps d'ouverture d'une fenêtre (« Mesurer la vitesse »)."""
+    def deco(f):
+        def w(self, *a, **k):
+            t = time.perf_counter()
+            try:
+                return f(self, *a, **k)
+            finally:
+                try:
+                    ms = (time.perf_counter() - t) * 1000
+                    first = self._open_ms.get(label, (ms, ms))[0]
+                    self._open_ms[label] = (first, ms)
+                except AttributeError:
+                    pass
+        w.__name__, w.__doc__ = f.__name__, f.__doc__
+        return w
+    return deco
+
 class App(ctk.CTk):
     def __init__(self):
         self.conf, first_msg = load_conf()
@@ -856,6 +875,8 @@ class App(ctk.CTk):
         self.rec_path = None
         self.rec_lock = threading.Lock()
         self.rx_hold = 0.0                # poste encore muet juste après l'émission
+        self.rx_busy, self.rx_chunks = 0.0, 0     # 0.44.3 : temps passé à décoder (Mesurer la vitesse)
+        self._open_ms = {}                # 0.44.3 : temps de construction des fenêtres (Mesurer la vitesse)
         # 0.43.2 : ligne « En écoute depuis… » (on voit que la réception vit)
         self._listen_t = time.time()      # début d'écoute (lancement, ou fin de la dernière émission)
         self._meta_t = 0.0                # heure de la dernière annonce / du dernier message affiché
@@ -887,6 +908,7 @@ class App(ctk.CTk):
             self.log(first_msg)
         if dmsg:
             self.log(dmsg)
+        self.after_idle(lambda: setattr(self, "_ready_s", _time.time() - _T0))     # 0.44.3
         self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
@@ -1050,6 +1072,7 @@ class App(ctk.CTk):
                     pass
                 self.rig = None
 
+    @_timed("Poste radio")
     def radio_dialog(self):
         w = self._radio_win
         if w is not None and w.winfo_exists():
@@ -1164,9 +1187,12 @@ class App(ctk.CTk):
         """Dessine l'onglet Réglages ou Simulation la première fois qu'on l'ouvre (0.34)."""
         fn = self._lazy_pages.pop(name, None)
         if fn is not None:
+            t0 = time.perf_counter()
             fn(self.tabs.tab(name)).pack(fill="both", expand=True)
             self._shape_buttons(self.tabs.tab(name))
             self._update_pills()
+            ms = (time.perf_counter() - t0) * 1000
+            self._open_ms["Onglet " + name] = (ms, ms)      # 0.44.3
 
     def _build(self):
         self.grid_columnconfigure(0, weight=1)
@@ -1919,11 +1945,11 @@ class App(ctk.CTk):
         except Exception:
             return ""
 
+    @_timed("Sites des stations")
     def show_sites(self):
         w = getattr(self, "sites_win", None)
         if w is not None and w.alive():
-            w.lift()
-            w.refresh(force=True)
+            w.show()                              # 0.44.3 : fenêtre gardée cachée
             return
         self.sites_win = sites.SitesWindow(self)
         self.sites_win.after(150, lambda: (self.sites_win.lift(), self.sites_win.focus_force()))
@@ -3466,6 +3492,7 @@ class App(ctk.CTk):
                 "user": h.get("user", "").strip(), "password": hybrid.unprotect(h.get("pass", "")),
                 "dir": d, "tls": bool(h.get("tls")), "url": url}
 
+    @_timed("Serveur hybride")
     def server_dialog(self):
         ServerDialog(self)
 
@@ -3507,7 +3534,7 @@ class App(ctk.CTk):
         if not self._web_cfg()["host"]:
             self.log("Site web : serveur FTP non réglé (Réglages → Serveur hybride, ou Site web / Digi-Sites).")
             return
-        cap = self._web_caption(call if kind == "rx" else "émise par " + (call or "?"))
+        cap = self._web_caption(call if kind == "rx" else tr("émise par") + " " + (call or "?"))
         self.web.add(self._web_cfg(), kind, path, cap)
 
     def _web_recent(self):
@@ -3521,7 +3548,7 @@ class App(ctk.CTk):
                     continue
                 if kind == "tx" and not self.conf.get("web_tx", True):
                     break
-                lst.append((p, self._web_caption(call if kind == "rx" else "émise par " + call,
+                lst.append((p, self._web_caption(call if kind == "rx" else tr("émise par") + " " + call,
                                                  os.path.getmtime(p))))
             out.append(lst)
         return out[0], out[1]
@@ -3557,9 +3584,10 @@ class App(ctk.CTk):
         call = os.path.basename(p).split("_")[0]
         tx = os.path.dirname(os.path.abspath(p)) == os.path.abspath(TX_DIR)
         self.web.add(cfg, "tx" if tx else "rx", p,
-                     self._web_caption(("émise par " + call) if tx else call, os.path.getmtime(p)))
+                     self._web_caption((tr("émise par") + " " + call) if tx else call, os.path.getmtime(p)))
         self.log("Site web : image envoyée sur le serveur FTP (%s)." % os.path.basename(p))
 
+    @_timed("Site web")
     def web_dialog(self):
         w = getattr(self, "_web_win", None)
         if w is not None and w.winfo_exists():
@@ -4101,6 +4129,7 @@ class App(ctk.CTk):
                 time.strftime("%d/%m/%Y %H:%M", time.localtime(m["t"])), m["text"], tr("Reçu par"),
                 self._msg_status(m).replace(",  ", "\n")), parent=self._txt_win)
 
+    @_timed("Envoi texte")
     def text_dialog(self):
         w = getattr(self, "_txt_win", None)
         if w is not None and w.winfo_exists():
@@ -4149,7 +4178,7 @@ class App(ctk.CTk):
         def close():
             self.conf["txt_geom"] = w.geometry()
             self.save_conf()
-            w.destroy()
+            w.withdraw()                          # 0.44.3 : cachée, rouverte tout de suite
         ctk.CTkButton(bf, text="Fermer", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                       command=close).pack(side="right")
         ctk.CTkButton(bf, text="➤  Envoyer le texte seul", width=170, fg_color=C_TX, hover_color=C_TX_H,
@@ -4596,6 +4625,17 @@ class App(ctk.CTk):
                 x = raw.get(timeout=0.3)
             except queue.Empty:
                 continue
+            # 0.44.3 : si le PC a pris du retard, les paquets en attente sont traités d'un coup
+            # (moins de travail par paquet) au lieu de s'accumuler
+            more = []
+            while len(more) < 4:
+                try:
+                    more.append(raw.get_nowait())
+                except queue.Empty:
+                    break
+            if more:
+                x = np.concatenate([x] + more)
+            t_busy = time.perf_counter()
             if self.rx_pause or time.time() < self.rx_hold:
                 paused = True
                 # émission : le poste est muet ; ni cascade ni S/N avec ce silence. On montre à la
@@ -4642,6 +4682,9 @@ class App(ctk.CTk):
                         self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
             except Exception as e:
                 self.q.put(("log", "ERREUR décodage : %s" % e))
+            self.rx_busy += time.perf_counter() - t_busy   # 0.44.3 : pour « Mesurer la vitesse »
+            self.rx_chunks += 1 + len(more)
+            time.sleep(0.002)                     # 0.44.3 : on laisse la main à l'affichage (clics)
 
     def _on_frame(self, fr, local, snr=None):
         try:
@@ -4807,6 +4850,132 @@ class App(ctk.CTk):
         if self._map_win is not None and self._map_win.winfo_exists():
             self._map_win.layout()
 
+    # ------------------------------------------------- 0.44.3 : « Mesurer la vitesse… »
+    SPEED_S = 20
+    SPEED_FUNCS = ("_poll", "_draw_wf", "_wf_add", "_update_status", "_listen_line", "_fill_stations",
+                   "_fill_rxok", "_show_file", "_update_preview", "_set_thumb", "_net_tick")
+
+    def speed_test(self):
+        """Mesure pendant 20 s, pendant que l'opérateur se sert de TxPix normalement, puis rapport à copier."""
+        if getattr(self, "_speed", None):
+            return
+        w = ctk.CTkToplevel(self, fg_color=C_BG)
+        w.title("TxPix — " + tr("Mesurer la vitesse"))
+        w.geometry("640x520")
+        w.transient(self)
+        lb = ctk.CTkLabel(w, text="", justify="left", wraplength=600)
+        lb.pack(padx=14, pady=(14, 6), anchor="w")
+        pb = ctk.CTkProgressBar(w)
+        pb.pack(fill="x", padx=14)
+        pb.set(0)
+        box = ctk.CTkTextbox(w, font=ctk.CTkFont(family="Consolas", size=12), fg_color=C_CARD2)
+        box.pack(fill="both", expand=True, padx=14, pady=10)
+        bf = ctk.CTkFrame(w, fg_color="transparent")
+        bf.pack(fill="x", padx=14, pady=(0, 12))
+        bt_copy = ctk.CTkButton(bf, text="Copier le rapport", state="disabled")
+        bt_copy.pack(side="left")
+        ctk.CTkButton(bf, text="Fermer", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=w.destroy).pack(side="right")
+        lb.configure(text=tr("Mesure en cours pendant {0} s : servez-vous de TxPix normalement (onglets, "
+                             "images, fenêtres…). Le rapport s'affiche ensuite.").format(self.SPEED_S))
+        cost, calls = {}, {}
+
+        def wrap(name):
+            f = getattr(self, name, None)
+            if f is None:
+                return
+            def timed(*a, **k):
+                t = time.perf_counter()
+                try:
+                    return f(*a, **k)
+                finally:
+                    cost[name] = cost.get(name, 0.0) + time.perf_counter() - t
+                    calls[name] = calls.get(name, 0) + 1
+            setattr(self, name, timed)
+        for n in self.SPEED_FUNCS:
+            wrap(n)
+        lags = []
+        st = self._speed = dict(t0=time.time(), cpu=time.process_time(), busy=self.rx_busy, chunks=self.rx_chunks,
+                                last=None)
+
+        def tick():
+            if self._speed is None:
+                return
+            now = time.perf_counter()
+            if st["last"] is not None:
+                lags.append(max(0.0, now - st["last"] - 0.05))
+            st["last"] = now
+            el = time.time() - st["t0"]
+            try:
+                pb.set(min(1.0, el / self.SPEED_S))
+            except tk.TclError:
+                pass
+            if el < self.SPEED_S:
+                self.after(50, tick)
+            else:
+                finish()
+
+        def finish():
+            dur = time.time() - st["t0"]
+            cpu = time.process_time() - st["cpu"]
+            for n in self.SPEED_FUNCS:
+                self.__dict__.pop(n, None)          # retour aux fonctions normales
+            self._speed = None
+            rep = self._speed_report(dur, cpu, lags, cost, calls, self.rx_busy - st["busy"],
+                                     self.rx_chunks - st["chunks"])
+            self.log(tr("Mesure de la vitesse terminée"))
+            try:
+                box.insert("1.0", rep)
+                lb.configure(text=tr("Mesure terminée. « Copier le rapport », puis collez-le dans un message à F4GOP."))
+                bt_copy.configure(state="normal", command=lambda: (self.clipboard_clear(), self.clipboard_append(rep),
+                                                                   bt_copy.configure(text=tr("Copié ✓"))))
+            except tk.TclError:
+                pass
+        self.after(50, tick)
+
+    def _speed_report(self, dur, cpu, lags, cost, calls, busy, chunks):
+        import platform
+        L = []
+        L.append("TxPix F4GOP %s — %s" % (VERSION, time.strftime("%Y-%m-%d %H:%M")))
+        proc = os.environ.get("PROCESSOR_IDENTIFIER") or platform.processor() or platform.machine()
+        L.append("Système : %s, Python %s, %s, %s cœurs" % (platform.platform(), platform.python_version(),
+                                                            proc, os.cpu_count()))
+        try:
+            scale = ctk.ScalingTracker.get_window_scaling(self)
+        except Exception:
+            scale = "?"
+        L.append("Écran %dx%d, agrandissement %s, fenêtre %s, police %s%s, thème %s" % (
+            self.winfo_screenwidth(), self.winfo_screenheight(), scale, self.geometry(),
+            LOOK.get("family") or "défaut", " %+d" % LOOK.get("delta", 0) + (" gras" if LOOK.get("bold") else ""),
+            self.look_name))
+        L.append("Ouverture du programme : %s s" % ("%.1f" % self._ready_s if hasattr(self, "_ready_s") else "?"))
+        L.append("")
+        L.append("Mesure sur %.0f s :" % dur)
+        L.append("  Processeur utilisé par TxPix : %.0f %% d'un cœur" % (100 * cpu / dur))
+        L.append("  Décodeur (réception) : %.0f %% du temps, %d paquets de son%s" % (
+            100 * busy / dur, chunks, "" if self.in_stream is not None else "  (écoute arrêtée)"))
+        if lags:
+            a = np.array(lags) * 1000
+            L.append("  Retard des clics / de l'affichage : moyen %.0f ms, 95 %% %.0f ms, pire %.0f ms" % (
+                a.mean(), np.percentile(a, 95), a.max()))
+        L.append("  Affichage (fil principal) :")
+        for n in sorted(cost, key=lambda n: -cost[n]):
+            L.append("    %-16s %5.1f %%   %4d fois, %6.1f ms chacune" % (n, 100 * cost[n] / dur, calls[n],
+                                                                         1000 * cost[n] / calls[n]))
+        L.append("")
+        L.append("Fenêtres (temps de construction) :")
+        if self._open_ms:
+            for k, (a, b) in self._open_ms.items():
+                L.append("  %-22s 1re %6.0f ms, dernière %6.0f ms" % (k, a, b))
+        else:
+            L.append("  (aucune ouverte depuis le lancement)")
+        L.append("")
+        L.append("Stations : %d en ligne, %d entendues, %d Rx OK ; image TX %s ; cascade %dx%d" % (
+            len(self.online), len(self.stations), len(self.rxok),
+            "%dx%d" % self.src_img.size if getattr(self, "src_img", None) is not None else "aucune",
+            self.wf.winfo_width(), self.wf.winfo_height()))
+        return "\n".join(L) + "\n"
+
     def gear_menu(self):
         """Menu de la roue crantée (⚙) : les fonctions moins courantes."""
         m = tk.Menu(self, tearoff=0)
@@ -4822,6 +4991,7 @@ class App(ctk.CTk):
                       command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
         m.add_command(label="Sites des stations…", command=self.show_sites)                 # 0.43
         m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
+        m.add_command(label="Mesurer la vitesse…", command=self.speed_test)                  # 0.44.3
         m.add_command(label="Soutenir TxPix (don)…", command=lambda: webbrowser.open(DONATE_URL))   # 0.43.3
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
         m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))
@@ -4869,11 +5039,11 @@ class App(ctk.CTk):
                             "(Claude, Anthropic).\nModules d'HFImage F4GOP ; fond de carte Natural Earth ; "
                             "émoticônes Twemoji (CC-BY 4.0).")
 
+    @_timed("Carte des Rx OK")
     def open_map(self):
         w = self._map_win
         if w is not None and w.winfo_exists():
-            w.to_front()                          # 0.38 : même réduite, elle revient devant
-            w.replay()
+            w.show()                              # 0.44.3 : fenêtre gardée cachée, rouverte tout de suite
             return
         self._map_win = rxokmap.RxOkMap(self, bg=C_BG, font_family=LOOK["family"])
 

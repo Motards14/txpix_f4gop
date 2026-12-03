@@ -1,5 +1,15 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.3 — réactivité, mesure de la vitesse
+- ⚙ → « Mesurer la vitesse… » : TxPix se mesure pendant 20 s pendant qu'on s'en sert (retard des
+  clics, temps de chaque tâche d'affichage, décodeur, ouverture des fenêtres, système, écran) ;
+  « Copier le rapport » pour l'envoyer à F4GOP.
+- Envoi texte, carte des Rx OK et Sites des stations sont gardés cachés au lieu d'être refaits :
+  la deuxième ouverture est immédiate (animation et relecture arrêtées tant qu'ils sont cachés).
+- Décodeur : si le PC a pris du retard, les paquets de son en attente sont traités d'un coup, et
+  l'affichage reprend la main entre deux paquets (clics plus rapides pendant l'écoute).
+- Site web : l'étiquette des images émises (« émise par ») suit la langue du programme.
+
 ## Version 0.44.2 — curseur visible
 - Le curseur (la petite barre qui clignote) des zones de texte (bulles, carte QSL…) prend la
   couleur du texte : depuis la 0.44, il était noir sur fond sombre, donc invisible.
