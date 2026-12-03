@@ -114,7 +114,7 @@ class RadioDialog(tk.Toplevel):
         shf = ttk.Frame(c)
         shf.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self.v_share = tk.BooleanVar(value=bool(cfg.get("share")))
-        self.cb_share = ttk.Checkbutton(shf, text="Partager le poste avec d'autres logiciels (WSJT-X, logger…)",
+        self.cb_share = ttk.Checkbutton(shf, text="Partager le poste avec d'autres logiciels (HFImage, WSJT-X, logger…)",
                                         variable=self.v_share, command=self._update)
         self.cb_share.pack(anchor="w")
         spf = ttk.Frame(shf)
@@ -124,6 +124,13 @@ class RadioDialog(tk.Toplevel):
         self.e_shport.pack(side="left")
         self.lb_share = ttk.Label(shf, text="", foreground="#555", wraplength=330, justify="left")
         self.lb_share.pack(anchor="w", padx=(20, 0))
+        # TxPix 0.43.1 : se brancher d'un clic sur le poste partagé par HFImage (127.0.0.1:4532)
+        hff = ttk.Frame(c)
+        hff.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Button(hff, text="Utiliser le poste d'HFImage", command=self._use_hfimage).pack(anchor="w")
+        ttk.Label(hff, text="HFImage garde le port COM ; TxPix passe par lui (dans HFImage : Réglages → Poste → "
+                            "« Partager le poste », port 4532).", foreground="#555", wraplength=330,
+                  justify="left").pack(anchor="w")
         sp = ttk.LabelFrame(c, text="Paramètres du port série", padding=6)
         sp.grid(row=2, column=0, columnspan=2, sticky="we", pady=(4, 0))
         self.serial_frame = sp
@@ -288,6 +295,16 @@ class RadioDialog(tk.Toplevel):
             self._labels[lab] = k
             vals.append(lab)
         self.cb_rig["values"] = vals
+
+    def _use_hfimage(self):
+        """0.43.1 : Hamlib NET rigctl 127.0.0.1:4532 (rigctld d'HFImage), PTT par CAT."""
+        self.v_filter.set("")
+        self._fill_rigs()
+        self.v_rig.set(tr(radio.rig_label("netrigctl")))
+        self.v["host"].set("127.0.0.1:4532")
+        self.v["ptt"].set("CAT")
+        self.v_share.set(False)
+        self._update()
 
     def _rig_key(self):
         lab = self.v_rig.get()

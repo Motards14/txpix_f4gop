@@ -1,5 +1,16 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43.1 — poste partagé avec HFImage, sites TxPix seulement
+- **Poste partagé avec HFImage** : si le port COM du poste est déjà ouvert par HFImage et
+  qu'HFImage partage le poste (Réglages → Poste → « Partager le poste », port 4532), TxPix passe
+  tout seul par lui (fréquence, QSY, PTT par CAT) ; le journal l'indique. Nouveau bouton
+  « Utiliser le poste d'HFImage » dans Réglages → Poste pour le régler d'un clic. Avant d'émettre,
+  TxPix attend que le poste ait fini une émission d'HFImage (3 min au plus).
+- **Sites des stations** : TxPix envoie aussi sur votre site un fichier « txpix1 » (dernière
+  image reçue PAR TxPix ; « image1 » reste pour Digi-Sites, qu'HFImage écrit aussi). Seule cette
+  adresse est annoncée : la fenêtre ne montre plus les réceptions d'HFImage. Les stations en 0.43
+  n'y apparaissent qu'après leur mise à jour.
+
 ## Version 0.43 — carte des Rx OK, sites des stations
 - **Carte des stations** : d'origine, elle ne montre plus que les stations qui ont décodé votre
   image (Rx OK) ; nouvelle période « Dernière image » (d'origine) qui ne garde que les Rx OK de

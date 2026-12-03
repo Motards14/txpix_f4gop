@@ -33,6 +33,7 @@ import modem
 import channel
 import hframe
 import math
+import socket
 import prefixes
 import hybrid
 import qsldlg
@@ -65,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.43"
+VERSION = "0.43.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -965,10 +966,66 @@ class App(ctk.CTk):
             self._rig_close()
             if radio.rig_entry(cfg["rig"])["kind"] == "none":
                 return None
-            r = radio.make_rig(cfg)
+            try:
+                r = radio.make_rig(cfg)
+            except Exception as e:
+                r = self._shared_rig(cfg, e)        # 0.43.1 : port COM pris par HFImage ?
+                if r is None:
+                    raise
             r._sig = radio.cat_signature(cfg)
             self.rig = r
             return r
+
+    HF_SHARE = ("127.0.0.1", 4532)                # rigctld d'HFImage (« Partager le poste »)
+
+    def _shared_rig(self, cfg, err):
+        """0.43.1 : le port COM est déjà ouvert (HFImage) : si HFImage partage le poste, on passe par lui."""
+        if radio.effective(cfg)["kind"] in ("netrigctl", "flrig", "tci", "omnirig", "none"):
+            return None
+        try:
+            socket.create_connection(self.HF_SHARE, timeout=0.6).close()
+        except OSError:
+            return None
+        try:
+            r = radio.RigctlRig(cfg, *self.HF_SHARE, label="HFImage (poste partagé)")
+            r.freq()
+        except Exception:
+            return None
+        r.shared_hf = True
+        if not getattr(self, "_hf_shared_said", False):
+            self._hf_shared_said = True
+            self.ui(self.log, "%s (127.0.0.1:%d)" % (tr("Poste partagé avec HFImage"), self.HF_SHARE[1]))
+        return r
+
+    def _ptt_cfg(self, rig):
+        """PTT DTR / RTS sur le port COM d'HFImage : impossible d'ouvrir ce port -> PTT par CAT."""
+        c = self.radio_cfg
+        if getattr(rig, "shared_hf", False) and c.get("ptt") in ("DTR", "RTS") and \
+                (not c.get("ptt_port") or c.get("ptt_port") == c.get("port")):
+            return dict(c, ptt="CAT")
+        return c
+
+    def _wait_rig_free(self, rig, what):
+        """0.43.1 : poste partagé : si un autre logiciel (HFImage…) émet déjà, on attend la fin (3 min au plus)."""
+        if not isinstance(rig, radio.RigctlRig):
+            return True
+        said, t0 = False, time.time()
+        while time.time() - t0 < 180:
+            try:
+                busy = rig._ptt_state()
+            except Exception:
+                return True
+            if not busy:
+                return True
+            if not said:
+                said = True
+                self.ui(self.log, tr("Le poste émet déjà (HFImage ?) : TxPix attend la fin pour émettre."))
+                self.ui(self.set_status, tr("Le poste émet déjà : attente…"))
+            if self.stop_tx_flag.is_set():
+                return False
+            time.sleep(1)
+        self.ui(self.log, tr("Le poste émet toujours depuis 3 min : émission annulée."))
+        return False
 
     def _rig_close(self):
         with self.rig_lock:
@@ -1773,7 +1830,7 @@ class App(ctk.CTk):
         if not self.conf.get("web_on") or not self.conf.get("web_url"):
             return ""
         try:
-            return websync.digisites_url(self._web_cfg())
+            return websync.txpix_url(self._web_cfg())      # 0.43.1 : txpix1 (pas image1, partagé avec HFImage)
         except Exception:
             return ""
 
@@ -1915,7 +1972,7 @@ class App(ctk.CTk):
             except (ValueError, AttributeError):
                 f = None
         return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.tx_busy else "RX",
-                    app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16], site=self._my_site())
+                    app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16], txsite=self._my_site())
 
     def net_start(self):
         """(Re)lance la présence sur Internet selon les réglages."""
@@ -1957,7 +2014,7 @@ class App(ctk.CTk):
         now = time.time()
         if net is not None and net.connected:
             info = self._net_info()
-            key = (info["freq"], info["state"], info["loc"], info["fc"], info["name"], info["site"])
+            key = (info["freq"], info["state"], info["loc"], info["fc"], info["name"], info["txsite"])
             if key != getattr(self, "_net_last", None) or now - getattr(self, "_net_sent", 0) > 60:
                 if key != getattr(self, "_net_last", None):
                     self.after_idle(self._fill_stations)      # notre ligne (fréquence, émission)
@@ -3708,8 +3765,10 @@ class App(ctk.CTk):
             lead = (0.7 * lvl * np.sin(2 * np.pi * fc * np.arange(k) / FS_CARD)).astype(np.float32)
             sig = np.concatenate([lead, sig])
         rig = self._rig_open()
+        if not self._wait_rig_free(rig, what):   # 0.43.1 : poste partagé avec HFImage
+            return False
         data_back = self._data_auto_on(rig)       # DATA auto : LSB -> LSB-DATA juste avant d'émettre
-        ptt = radio.Ptt(self.radio_cfg, rig)
+        ptt = radio.Ptt(self._ptt_cfg(rig), rig)
         dur = len(sig) / FS_CARD
         self.rx_pause = True
         self.ui(self.set_status, "ÉMISSION : %s (%.1f s)…" % (what, dur))

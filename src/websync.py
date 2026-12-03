@@ -26,6 +26,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 import hybrid
 
 PAGE = "txpix.html"
+# 0.43.1 : dernière image reçue PAR TxPix (HFImage écrit aussi image1 quand il partage le même dossier) ;
+# c'est cette adresse qu'on annonce aux autres TxPix (« Sites des stations »).
+TXPIX_FILE = "txpix1"
 
 
 def remote(prefix, i):
@@ -197,6 +200,8 @@ class WebSync:
                         except Exception:
                             continue                              # fichier effacé ou illisible
                         ftp.storbinary(f"STOR {remote(prefix, len(lst) + 1)}", io.BytesIO(blob))
+                        if kind == "rx" and not lst:
+                            ftp.storbinary(f"STOR {TXPIX_FILE}", io.BytesIO(blob))     # 0.43.1
                         lst.append({"caption": cap, "t": time.time()})
                     if lst:
                         self.state[kind] = lst
@@ -206,6 +211,8 @@ class WebSync:
                 prefix, keep = ("image", n) if kind == "rx" else ("TX", TX_KEEP)
                 self._rotate(ftp, prefix, keep)
                 ftp.storbinary(f"STOR {remote(prefix, 1)}", io.BytesIO(data))
+                if kind == "rx":
+                    ftp.storbinary(f"STOR {TXPIX_FILE}", io.BytesIO(data))      # 0.43.1
                 lst = self.state.setdefault(kind, [])
                 lst.insert(0, {"caption": caption, "t": time.time()})
                 del lst[keep:]
@@ -245,6 +252,12 @@ def digisites_url(cfg):
     """Adresse à donner à Digi-Sites : le fichier image1 lui-même (vérifié avec Digi-Sites)."""
     base = (cfg.get("url") or "").strip()
     return base.rstrip("/") + "/" + remote("image", 1) if base else ""
+
+
+def txpix_url(cfg):
+    """0.43.1 : adresse de la dernière image reçue par TxPix (annoncée dans « Sites des stations »)."""
+    base = (cfg.get("url") or "").strip()
+    return base.rstrip("/") + "/" + TXPIX_FILE if base else ""
 
 
 def page_url(cfg):

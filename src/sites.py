@@ -135,7 +135,7 @@ class SitesWindow(tk.Toplevel):
         les sites ajoutés à la main (stations EasyPal…)."""
         out, seen = [], set()
         for d in list(self.app.online.values()):
-            call, url = str(d.get("call") or ""), d.get("site")
+            call, url = str(d.get("call") or ""), d.get("txsite")    # 0.43.1 : images reçues par TxPix seulement
             if call and valid_url(url) and call not in seen and not self._blocked(call):
                 out.append((call, url, True))
                 seen.add(call)
@@ -236,7 +236,11 @@ class SitesWindow(tk.Toplevel):
                            fill="#ffffff" if online else "#a8c8a8", font=fb)
             sub = []
             if c.get("lastmod"):
-                sub.append(tr("image du") + " " + when_text(c["lastmod"]))
+                w = when_text(c["lastmod"])
+                if url.rstrip("/").endswith("/txpix1"):           # 0.43.1 : image décodée par TxPix
+                    sub.append((tr("reçue par TxPix le %s") if "/" in w else tr("reçue par TxPix à %s")) % w)
+                else:
+                    sub.append(tr("image du") + " " + w)
             dist = self.app._distance_to(call)
             if dist is not None:
                 sub.append(f"{dist:.0f} km")
