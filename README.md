@@ -7,18 +7,15 @@ Programme de F4GOP (Denis, IN98QR) pour Windows et Linux : vous déposez votre i
 
 ## Téléchargement
 
-Dernière version : **[Releases → latest](https://github.com/Motards14/txpix_f4gop/releases/latest)**
+👉 **[Dernière version : TxPix_F4GOP_Windows.zip](https://github.com/Motards14/txpix_f4gop/releases/latest/download/TxPix_F4GOP_Windows.zip)**
 
-| Système | Fichier |
-|---|---|
-| Windows 10 / 11 | `TxPix_F4GOP_Windows.zip` |
-| Windows 7 / 8 | `TxPix_F4GOP_Win7.zip` |
-| Linux 64 bits (Ubuntu 22.04+, Debian 12+, Mint 21+…) | `TxPix_F4GOP_Linux.tar.gz` |
-
-- Décompressez le dossier `TxPix_F4GOP` où vous voulez (Documents, Bureau, `D:\Radio`…), mais pas dans `C:\Program Files`, puis lancez `TxPix_F4GOP.exe` (Linux : `TxPix_F4GOP` ; `sh installer_menu.sh` l'ajoute au menu).
+- Rien à installer (Windows 10 / 11, 64 bits) : décompressez le dossier `TxPix_F4GOP` où vous voulez (Documents, Bureau, `D:\Radio`…), mais pas dans `C:\Program Files`, puis lancez **TxPix_F4GOP.exe**.
+- **Windows 7 ou 8 (64 bits)** : prenez **[TxPix_F4GOP_Win7.zip](https://github.com/Motards14/txpix_f4gop/releases/latest/download/TxPix_F4GOP_Win7.zip)**. Même programme, compilé avec Python 3.8 ; il se met à jour avec sa propre version Windows 7. Windows 7 doit avoir le Service Pack 1 et la mise à jour KB2533623 (présente si Windows Update a été fait).
+- Au premier lancement, Windows SmartScreen peut afficher un avertissement : cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+- **Linux 64 bits** (Ubuntu 22.04+, Debian 12, Mint 21…) : prenez **[TxPix_F4GOP_Linux.tar.gz](https://github.com/Motards14/txpix_f4gop/releases/latest/download/TxPix_F4GOP_Linux.tar.gz)**, ouvrez l'archive et lancez **TxPix_F4GOP** (`sh installer_menu.sh` l'ajoute au menu). Pour les ports série : `sudo usermod -aG dialout $USER` puis reconnexion. OmniRig n'existe que sous Windows.
 - Au premier lancement, choisissez où TxPix range ses fichiers : **Documents\TxPix** (conseillé) ou un autre dossier.
-- Linux : pour les ports série, `sudo usermod -aG dialout $USER` puis reconnexion. OmniRig n'existe que sous Windows.
 - Ensuite, le programme **se met à jour tout seul** : un bandeau apparaît quand une nouvelle version est publiée, un clic suffit.
+- Toutes les versions et leurs nouveautés : **[page des versions](https://github.com/Motards14/txpix_f4gop/releases)**.
 
 ## Soutenir TxPix / Support TxPix
 
