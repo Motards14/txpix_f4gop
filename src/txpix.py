@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.43.5"
+VERSION = "0.44"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -829,6 +829,13 @@ class App(ctk.CTk):
         import collections
         self.rx_hist = collections.deque(maxlen=int(15 * 60 * 10))   # 15 min de réception (blocs de 0,1 s)
         self.seen_txt = {}
+        # 0.44 : messages envoyés et leurs accusés (comme HFImage) : id -> {text, t, acks {call: [snr, t]}}
+        self.sent_msgs = {}
+        for m in (self.conf.get("sent_msgs") or [])[-50:]:
+            try:
+                self.sent_msgs[int(m["id"])] = dict(text=str(m["text"]), t=float(m["t"]), acks=dict(m.get("acks") or {}))
+            except (KeyError, TypeError, ValueError):
+                pass
         self.rig_freq = None
         self.rig_err = None
         self.current = None
@@ -2131,6 +2138,9 @@ class App(ctk.CTk):
                          "snr": int(d["report"]) if d.get("report") is not None else 0,
                          "loc": d.get("loc") or "", "net": True})
         except (TypeError, ValueError):
+            return
+        if ok["crc"] in self.sent_msgs:            # 0.44 : accusé d'un de mes messages
+            self._got_text_ack(ok)
             return
         if ok["crc"] not in self.sent:
             return                                # image d'une autre station : rien à faire
@@ -4018,24 +4028,90 @@ class App(ctk.CTk):
         payload = hframe.encode_text(self.callsign(), text)
         sent = hframe.decode(payload)["text"]
         self._message(self.callsign(), sent, mine=True)
+        iid = self.text_id(self.callsign(), sent)          # 0.44 : accusés de réception
+        self.sent_msgs.pop(iid, None)
+        self.sent_msgs[iid] = dict(text=sent, t=time.time(), acks={})
+        for k in list(self.sent_msgs)[:-50]:
+            del self.sent_msgs[k]
+        self._save_msgs()
         self._start_tx(self._tx_frames, payload, 1, "texte « %s »" % sent[:30])
+
+    # ------------------------------------------------- 0.44 : envoi texte avec accusés (comme HFImage)
+    @staticmethod
+    def text_id(call, text):
+        """Identifiant d'un message : le même chez l'émetteur et chez qui le reçoit."""
+        return zlib.crc32(("TXT|%s|%s" % (hframe.file_call(call or ""), text)).encode("utf-8")) & 0xFFFFFFFF
+
+    def _save_msgs(self):
+        self.conf["sent_msgs"] = [dict(id=k, **v) for k, v in list(self.sent_msgs.items())[-50:]]
+        self.save_conf()
+        self._fill_sent()
+
+    def _ack_text(self, call, text, snr):
+        """Message décodé : accusé de réception par Internet à l'émetteur (sans émettre)."""
+        if not call or hframe.file_call(call) == hframe.file_call(self.callsign() or "#"):
+            return
+        if self.net is not None and self.net.connected:
+            if self.net.send_rxok(call, self.text_id(call, text), None if snr is None else int(round(snr)),
+                                  self.my_loc()):
+                self.log(tr("Accusé de réception envoyé par Internet à {0}").format(call))
+
+    def _got_text_ack(self, ok):
+        me = hframe.file_call(self.callsign() or "#")
+        if hframe.file_call(ok["to"]) != me:
+            return
+        m = self.sent_msgs.get(ok["crc"])
+        if m is None or ok["from"] in m["acks"]:
+            return
+        m["acks"][ok["from"]] = [ok.get("snr"), time.time()]
+        self._note_loc(ok["from"], ok.get("loc"))
+        self.log(">>> " + tr("Message reçu par {0} ({1})").format(ok["from"], "%+d dB" % ok["snr"])
+                 + " : « %s »" % m["text"][:30])
+        self._save_msgs()
+
+    def _msg_status(self, m):
+        acks = sorted(m["acks"].items(), key=lambda kv: kv[1][1])
+        if not acks:
+            return tr("pas encore d'accusé")
+        return ",  ".join("✓ %s (%+d dB) %s" % (c, int(v[0] or 0), time.strftime("%H:%M", time.localtime(v[1])))
+                          for c, v in acks)
+
+    def _fill_sent(self):
+        tv = getattr(self, "tv_sent", None)
+        if tv is None or not tv.winfo_exists():
+            return
+        tv.delete(*tv.get_children())
+        for iid, m in reversed(list(self.sent_msgs.items())):
+            tv.insert("", "end", iid=str(iid), tags=("ok",) if m["acks"] else (),
+                      values=(time.strftime("%H:%M", time.localtime(m["t"])), m["text"], self._msg_status(m)))
+
+    def _sent_msg_show(self, _e=None):
+        sel = self.tv_sent.selection()
+        m = self.sent_msgs.get(int(sel[0])) if sel else None
+        if m:
+            messagebox.showinfo(tr("Message envoyé"), "%s\n\n%s\n\n%s : %s" % (
+                time.strftime("%d/%m/%Y %H:%M", time.localtime(m["t"])), m["text"], tr("Reçu par"),
+                self._msg_status(m).replace(",  ", "\n")), parent=self._txt_win)
 
     def text_dialog(self):
         w = getattr(self, "_txt_win", None)
         if w is not None and w.winfo_exists():
+            w.deiconify()
             w.lift()
             return
+        self._style_ttk()
         w = self._txt_win = ctk.CTkToplevel(self, fg_color=C_BG)
-        w.title("Envoi texte")
+        w.title("TxPix F4GOP — " + tr("Envoi texte"))
         w.transient(self)
-        w.resizable(False, False)
-        c = card(w, "Message texte (65 caractères au plus)", C_ACCENT)
-        c.pack(padx=14, pady=14, fill="both")
-        box = ctk.CTkTextbox(c, width=460, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
-        box.pack(padx=14, pady=6)
+        w.geometry(self.conf.get("txt_geom") or "760x500")
+        w.minsize(560, 380)
+        c = card(w, "Texte à envoyer (65 caractères au plus)", C_ACCENT)
+        c.pack(padx=12, pady=(12, 6), fill="x")
+        box = ctk.CTkTextbox(c, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
+        box.pack(padx=12, pady=(6, 0), fill="x")
         box.insert("1.0", self.conf.get("msg", ""))
         cnt = ctk.CTkLabel(c, text="", text_color=C_MUTED, font=ctk.CTkFont(size=11))
-        cnt.pack(anchor="e", padx=14)
+        cnt.pack(anchor="e", padx=12)
 
         def count(_=None):
             n = len(box.get("1.0", "end").strip().encode("utf-8"))
@@ -4044,19 +4120,59 @@ class App(ctk.CTk):
             self.conf["msg"] = box.get("1.0", "end").strip()
         box.bind("<KeyRelease>", count)
         count()
-        ctk.CTkLabel(c, text="Ce texte sert aussi au bandeau « Txt inclus » sur l'image.",
-                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w", padx=14)
         bf = ctk.CTkFrame(c, fg_color="transparent")
-        bf.pack(fill="x", padx=14, pady=10)
+        bf.pack(fill="x", padx=12, pady=(2, 10))
         for lbl, fn in (("CQ", lambda: (box.delete("1.0", "end"), box.insert("1.0", self._cq_text()), count())),
                         ("73", lambda: (box.delete("1.0", "end"), box.insert("1.0", self._73_text()), count()))):
-            ctk.CTkButton(bf, text=lbl, width=60, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+            ctk.CTkButton(bf, text=lbl, width=50, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                           command=fn).pack(side="left", padx=(0, 6))
+        v_inc = tk.BooleanVar(value=bool(self.v_txtinc.get()))
+
+        def inc():
+            count()
+            if bool(v_inc.get()) != bool(self.v_txtinc.get()):
+                self.toggle_txtinc()
+        ctk.CTkCheckBox(bf, text="Inclure ce texte avec l'image", variable=v_inc, command=inc).pack(
+            side="left", padx=(8, 0))
+        self._txt_inc_var = v_inc
+
+        def close():
+            self.conf["txt_geom"] = w.geometry()
+            self.save_conf()
+            w.destroy()
         ctk.CTkButton(bf, text="Fermer", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
-                      command=lambda: (self.save_conf(), w.destroy())).pack(side="right")
-        ctk.CTkButton(bf, text="➤  Envoyer", width=110, fg_color=C_TX, hover_color=C_TX_H,
+                      command=close).pack(side="right")
+        ctk.CTkButton(bf, text="➤  Envoyer le texte seul", width=170, fg_color=C_TX, hover_color=C_TX_H,
                       command=lambda: (count(), self.save_conf(), self.send_text(box.get("1.0", "end")))).pack(
             side="right", padx=6)
+        w.protocol("WM_DELETE_WINDOW", close)
+        sc = card(w, "Messages envoyés — reçus par", C_ACCENT)
+        sc.pack(padx=12, pady=(0, 12), fill="both", expand=True)
+        dark = ctk.get_appearance_mode() == "Dark"
+        i = 1 if dark else 0
+        st = ttk.Style(self)
+        fam = LOOK["family"] or "Segoe UI"
+        st.configure("Msg.Treeview", background=C_CARD2[i], fieldbackground=C_CARD2[i], foreground=C_TEXT[i],
+                     rowheight=22 + 2 * LOOK["delta"], borderwidth=0, font=(fam, 10 + LOOK["delta"]))
+        st.configure("Msg.Treeview.Heading", background=C_CARD[i], foreground=C_ACCENT[i],
+                     font=(fam, 10 + LOOK["delta"], "bold"), relief="flat")
+        st.map("Msg.Treeview", background=[("selected", C_ACCENT[i])], foreground=[("selected", "#ffffff")])
+        tf = tk.Frame(sc, bg=C_CARD2[i])
+        tf.pack(fill="both", expand=True, padx=12, pady=(6, 12))
+        tv = self.tv_sent = ttk.Treeview(tf, columns=("h", "txt", "st"), show="headings", height=6, style="Msg.Treeview")
+        for col, title, wd in (("h", "Heure", 60), ("txt", "Message", 260), ("st", "Reçu par", 360)):
+            tv.heading(col, text=tr(title), anchor="w")
+            tv.column(col, width=wd, anchor="w", stretch=col != "h")
+        tv.tag_configure("ok", foreground=C_OK[i])
+        sb = ttk.Scrollbar(tf, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        tv.pack(fill="both", expand=True)
+        tv.bind("<Double-Button-1>", self._sent_msg_show)
+        ctk.CTkLabel(sc, text="Double-clic : le message en entier.  Les stations en TxPix 0.44 ou plus renvoient "
+                              "un accusé par Internet.", text_color=C_MUTED, font=ctk.CTkFont(size=11)).pack(
+            anchor="w", padx=12, pady=(0, 8))
+        self._fill_sent()
 
     def _message(self, call, text, mine=False, snr=None):
         line = "%s  %-9s %s%s\n" % (time.strftime("%H:%M:%S"), call, text,
@@ -4244,6 +4360,12 @@ class App(ctk.CTk):
     # -------------------------------------------------------------- Txt inclus
     def toggle_txtinc(self):
         self.v_txtinc.set(not self.v_txtinc.get())
+        v = getattr(self, "_txt_inc_var", None)
+        if v is not None:
+            try:
+                v.set(bool(self.v_txtinc.get()))
+            except tk.TclError:
+                pass
         if self.v_txtinc.get() and not self.conf.get("msg"):
             self.text_dialog()
         self._style_buttons()
@@ -4528,6 +4650,8 @@ class App(ctk.CTk):
                 self.seen_txt[k] = time.time()
                 self.ui(self._message, ann["from"] or "?", ann["text"], False, snr)
                 self.ui(self._add_station, ann["from"] or "?", snr, None, "TXT")
+                if local is None:
+                    self.ui(self._ack_text, ann["from"], ann["text"], snr)          # 0.44
             return
         ann["snr"] = snr
         call = ann["callsign"] or "?"

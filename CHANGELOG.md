@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44 — messages avec accusé de réception
+- Nouvelle fenêtre « Envoi texte », comme HFImage : texte (65 caractères), CQ, 73, « Inclure ce
+  texte avec l'image », « Envoyer le texte seul », et le tableau « Messages envoyés — reçus par »
+  (heure, message, stations qui l'ont reçu avec leur S/N ; vert dès le premier accusé ;
+  double-clic : le message en entier). Les 50 derniers messages sont gardés.
+- Quand TxPix décode un message, il renvoie tout de suite un accusé à l'émetteur par Internet
+  (sans émettre). Le journal indique « Message reçu par F5PTY (−1 dB) ». Les stations en 0.44
+  ou plus renvoient l'accusé.
+
 ## Version 0.43.5 — barre de la carte
 - Carte des Rx OK : la période et les cases « Stations en ligne » / « Stations entendues aussi »
   passent sur une deuxième ligne ; plus rien n'est coupé, quelle que soit la langue.
