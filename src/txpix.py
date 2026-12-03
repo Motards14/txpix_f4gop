@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.9"
+VERSION = "0.44.10"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -911,6 +911,7 @@ class App(ctk.CTk):
         self._prev_crc = None
         self.rx_dec_pause = False         # 0.44.5 : décodeur en pause (2e moitié de la mesure)
         self._open_ms = {}                # 0.44.3 : temps de construction des fenêtres (Mesurer la vitesse)
+        self._bg_cost = {}                # 0.44.10 : temps des fenêtres ouvertes (carte, sites)
         # 0.43.2 : ligne « En écoute depuis… » (on voit que la réception vit)
         self._listen_t = time.time()      # début d'écoute (lancement, ou fin de la dernière émission)
         self._meta_t = 0.0                # heure de la dernière annonce / du dernier message affiché
@@ -5348,6 +5349,8 @@ class App(ctk.CTk):
         lags2 = []
         import modem as _m
         prof0 = dict(self.rx_prof)
+        bg0 = dict(self._bg_cost)
+        self._speed_bg0 = bg0
         mprof0 = dict(_m.PROF)
         st = self._speed = dict(t0=time.time(), cpu=time.process_time(), busy=self.rx_busy, chunks=self.rx_chunks,
                                 last=None, half=None)
@@ -5455,6 +5458,14 @@ class App(ctk.CTk):
         for n in sorted(cost, key=lambda n: -cost[n]):
             L.append("    %-16s %5.1f %%   %4d fois, %6.1f ms chacune" % (n, 100 * cost[n] / dur, calls[n],
                                                                          1000 * cost[n] / calls[n]))
+        bg0 = getattr(self, "_speed_bg0", {})
+        L.append("  Fenêtres ouvertes pendant la mesure :")
+        used = {k: v - bg0.get(k, 0.0) for k, v in self._bg_cost.items() if v - bg0.get(k, 0.0) > 0}
+        if used:
+            for k, v in sorted(used.items(), key=lambda kv: -kv[1]):
+                L.append("    %-22s %5.1f %%" % (k, 100 * v / dur))
+        else:
+            L.append("    (aucune)")
         L.append("")
         L.append("Fenêtres (temps de construction) :")
         if self._open_ms:

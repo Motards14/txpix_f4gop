@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.10 — Sites des stations, carte plus légère
+- Sites des stations : un clic sur une vignette affiche l'image en grand (la fenêtre restait vide :
+  elle cherchait la visionneuse d'HFImage). Clic droit → « Ouvrir la page de la station » ouvre sa
+  page TxPix. Une station qui n'a encore rien reçu affiche « pas encore d'image reçue par TxPix »
+  au lieu de « HTTP 404 ».
+- Carte des Rx OK : 25 images/s pendant le tracé, puis 8 images/s pour les ondes ; rien n'est
+  redessiné quand la fenêtre est réduite ou cachée.
+- « Mesurer la vitesse » compte aussi la carte et Sites des stations quand elles sont ouvertes.
+
 ## Version 0.44.9 — Attendre fréquence libre selon la liste Stations
 - La fréquence est occupée quand une station de la liste est en rouge (en émission) sur la même
   bande (160 m à 6 m), ou quand une trame TxPix est en cours de réception. TxPix part 2 s après la

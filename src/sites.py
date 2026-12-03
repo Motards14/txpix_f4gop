@@ -179,6 +179,8 @@ class SitesWindow(tk.Toplevel):
             c["err"] = ""
         except Exception as e:
             c["err"] = str(e)[:60]
+            if "404" in c["err"] and url.rstrip("/").endswith("/txpix1"):
+                c["err"] = tr("pas encore d'image reçue par TxPix")   # TxPix 0.44.10
         c["t"] = time.time()
         if not self._closing:
             self.app.ui(self._loaded, url, c)
@@ -271,17 +273,26 @@ class SitesWindow(tk.Toplevel):
         w = tk.Toplevel(self)
         w.title(f"{self.app._label(c[4])} — {when_text(data.get('lastmod', ''))}")
         w.geometry("820x640")
-        from panel import ImageView
-        v = ImageView(w)
+        # TxPix 0.44.10 : visionneuse de TxPix (celle d'HFImage, « panel », n'existe pas ici :
+        # la fenêtre restait vide)
+        from imageview import ImageView
+        from PIL import Image
+        v = ImageView(w, bg="#0b0f1a")
         v.pack(fill="both", expand=True)
-        v.set_image(data["raw"])
+        try:
+            img = Image.open(io.BytesIO(data["raw"])) if isinstance(data["raw"], (bytes, bytearray)) else data["raw"]
+            img.load()
+            w.after(50, lambda: v.set_image(img))
+        except Exception as e:
+            tk.Label(w, text=str(e)).pack()
 
     def _menu(self, e):
         c = self._hit(e)
         if c is None:
             return
         m = tk.Menu(self, tearoff=0)
-        page = c[5].rsplit("/", 1)[0] + "/hfimage.html"
+        # TxPix 0.44.10 : station TxPix (txpix1) -> sa page TxPix ; sinon la page d'HFImage
+        page = c[5].rsplit("/", 1)[0] + ("/txpix.html" if c[5].rstrip("/").endswith("/txpix1") else "/hfimage.html")
         m.add_command(label=tr("Ouvrir la page de la station"),
                       command=lambda: __import__("webbrowser").open(page))
         m.add_command(label=tr("Ouvrir l'image dans le navigateur"),
@@ -324,7 +335,11 @@ class SitesWindow(tk.Toplevel):
         if self._closing or not self.winfo_exists():
             return
         if not getattr(self, "_hidden", False):   # TxPix 0.44.3 : cachée -> rien n'est relu
+            t = time.perf_counter()
             self.refresh()
+            bg = getattr(self.app, "_bg_cost", None)
+            if bg is not None:                    # TxPix 0.44.10 : « Mesurer la vitesse »
+                bg["Sites des stations"] = bg.get("Sites des stations", 0.0) + time.perf_counter() - t
         self.after(15000, self._tick)
 
     def alive(self):

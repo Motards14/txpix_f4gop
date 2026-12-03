@@ -411,12 +411,20 @@ class RxOkMap(ctk.CTkToplevel):
     def _tick(self, once=False):
         if not self.winfo_exists():
             return
+        # 0.44.10 : fenêtre réduite ou cachée : rien n'est redessiné (on revérifie 2 fois par seconde)
+        if not once and (self.state() in ("iconic", "withdrawn") or not self.winfo_viewable()):
+            self._job = self.after(500, self._tick)
+            return
+        t_cost = time.perf_counter()
         cv = self.cv
         el = time.time() - self.t0
+        growing = False
         for it in self.items:
             k = 1.0 if it["heard"] else (el - it["start"]) / GROW
             if k <= 0:
                 continue
+            if not it["full"] or not it["shown"]:
+                growing = True
             if not it["full"]:
                 n = len(it["pts"]) // 2
                 m = max(2, min(n, int(round(n * min(1.0, k)))))
@@ -434,8 +442,12 @@ class RxOkMap(ctk.CTkToplevel):
                 r = 5 + 12 * ph
                 cv.coords(it["ring"], it["x"] - r, it["y"] - r, it["x"] + r, it["y"] + r)
                 cv.itemconfigure(it["ring"], outline=_mix(it["col"], OCEAN, ph))
+        bg = getattr(self.app, "_bg_cost", None)
+        if bg is not None:                        # 0.44.10 : compté par « Mesurer la vitesse »
+            bg["Carte des Rx OK"] = bg.get("Carte des Rx OK", 0.0) + time.perf_counter() - t_cost
         if not once:
-            self._job = self.after(40, self._tick)
+            # 0.44.10 : 25 images/s pendant le tracé, puis 8 images/s pour les ondes autour des stations
+            self._job = self.after(40 if growing else 125, self._tick)
 
     # ------------------------------------------------------------ GIF animé pour l'émission (0.38)
     def paste_tx(self):
