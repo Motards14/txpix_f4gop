@@ -32,6 +32,8 @@ import dsp                 # 0.34 : filtres en numpy seul (scipy retiré : ouver
 import modem
 import channel
 import hframe
+import math
+import prefixes
 import hybrid
 import qsldlg
 import radio
@@ -48,6 +50,7 @@ import translate
 import webbrowser
 import datadir
 import presence
+import sites
 import qrmfilter
 import updater
 from lang import tr
@@ -62,7 +65,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.42"
+VERSION = "0.43"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1750,6 +1753,7 @@ class App(ctk.CTk):
                 rows.append(row)
             self._cfg(rows[i], text_color=col, text=txt)
             rows[i].configure(command=lambda c=call, p=p: self._station_click(c, p))
+            rows[i].bind("<Button-3>", lambda e, c=call: self._station_menu(e, c))     # 0.43
         while len(rows) > len(rows_data):
             r = rows.pop()
             self.__dict__.get("_wcache", {}).pop(id(r), None)
@@ -1760,6 +1764,77 @@ class App(ctk.CTk):
             return int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
         except (ValueError, AttributeError):
             return None
+
+    # ------------------------------------------------- 0.43 : sites des stations (comme HFImage)
+    sites_bg = "#141a2a"
+
+    def _my_site(self):
+        """Adresse de notre image1 (Site web / Digi-Sites), annoncée dans la présence ; "" sinon."""
+        if not self.conf.get("web_on") or not self.conf.get("web_url"):
+            return ""
+        try:
+            return websync.digisites_url(self._web_cfg())
+        except Exception:
+            return ""
+
+    def show_sites(self):
+        w = getattr(self, "sites_win", None)
+        if w is not None and w.alive():
+            w.lift()
+            w.refresh(force=True)
+            return
+        self.sites_win = sites.SitesWindow(self)
+        self.sites_win.after(150, lambda: (self.sites_win.lift(), self.sites_win.focus_force()))
+
+    def _translate_ui(self, w):
+        pass                                      # TxPix traduit tout seul (lang.install)
+
+    def _save_conf_file(self):
+        self.save_conf()
+
+    @staticmethod
+    def is_blocked(call):
+        return False
+
+    def _label(self, call):
+        n = self.opnames.get(hframe.file_call(call or ""), "")
+        return "%s %s" % (call, n) if n else call
+
+    def _distance_to(self, call):
+        """km entre notre locator et la station (locator connu, sinon préfixe) ; None si inconnu."""
+        try:
+            a = hframe.locator_latlon(self.my_loc())
+            k = hframe.file_call(call)
+            loc = next((d.get("loc") for d in self.online.values()
+                        if hframe.file_call(str(d.get("call") or "")) == k and d.get("loc")), None) or self.locs.get(k)
+            b = hframe.locator_latlon(loc) if loc else prefixes.latlon(call)
+            if not a or not b:
+                return None
+            la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+            h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+            return 6371.0 * 2 * math.asin(math.sqrt(h))
+        except Exception:
+            return None
+
+    def _station_menu(self, ev, call):
+        """Clic droit sur la liste Stations (comme HFImage)."""
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Carte des stations…", command=self.open_map)
+        m.add_command(label="Sites des stations…", command=self.show_sites)
+        d = next((x for x in self.online.values() if str(x.get("call") or "").upper() == (call or "")), None)
+        f = (d or {}).get("freq")
+        m.add_command(label="Aller sur la fréquence de cette station", state="normal" if f else "disabled",
+                      command=lambda: self._dial_chosen(("%.3f" % (f / 1e6)).replace(".", ",")))
+        m.add_separator()
+        m.add_command(label="Vider la liste des stations", command=self._clear_stations)
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def _clear_stations(self):
+        """Oublie les stations entendues par radio (les stations en ligne restent)."""
+        self.stations.clear()
+        self._st_sig = None
+        self._fill_stations()
+        self.log(tr("Liste des stations vidée"))
 
     def _station_click(self, call, path):
         """Clic sur une station : son détail dans le Journal (comme le double-clic d'HFImage) ;
@@ -1840,7 +1915,7 @@ class App(ctk.CTk):
             except (ValueError, AttributeError):
                 f = None
         return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.tx_busy else "RX",
-                    app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16])
+                    app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16], site=self._my_site())
 
     def net_start(self):
         """(Re)lance la présence sur Internet selon les réglages."""
@@ -1882,7 +1957,7 @@ class App(ctk.CTk):
         now = time.time()
         if net is not None and net.connected:
             info = self._net_info()
-            key = (info["freq"], info["state"], info["loc"], info["fc"], info["name"])
+            key = (info["freq"], info["state"], info["loc"], info["fc"], info["name"], info["site"])
             if key != getattr(self, "_net_last", None) or now - getattr(self, "_net_sent", 0) > 60:
                 if key != getattr(self, "_net_last", None):
                     self.after_idle(self._fill_stations)      # notre ligne (fréquence, émission)
@@ -3549,6 +3624,7 @@ class App(ctk.CTk):
         self.ui(self.log, "Hybride : image en ligne et vérifiée : %s" % url)
         self.last_upload = (base, len(data), zlib.crc32(data), stamp, ext)
         self.sent[zlib.crc32(data)] = name
+        self.last_sent_crc = zlib.crc32(data)        # 0.43 : carte « Dernière image »
         try:
             os.makedirs(TX_DIR, exist_ok=True)
             with open(os.path.join(TX_DIR, name), "wb") as fh:
@@ -4466,6 +4542,7 @@ class App(ctk.CTk):
         m.add_separator()
         m.add_command(label="Dossier des fichiers WAV",
                       command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
+        m.add_command(label="Sites des stations…", command=self.show_sites)                 # 0.43
         m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
         m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))

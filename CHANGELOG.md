@@ -1,5 +1,17 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43 — carte des Rx OK, sites des stations
+- **Carte des stations** : d'origine, elle ne montre plus que les stations qui ont décodé votre
+  image (Rx OK) ; nouvelle période « Dernière image » (d'origine) qui ne garde que les Rx OK de
+  la dernière image envoyée. « Stations en ligne » et « Stations entendues aussi » restent au
+  choix (décochées d'origine). Le GIF « Coller en TX » montre la même chose.
+- **Sites des stations…** (⚙ et clic droit sur la liste Stations), comme HFImage : la dernière
+  image mise en ligne par chaque station TxPix, relue toutes les minutes, avec la distance ;
+  « Ajouter une station… » pour le site d'une station HFImage ou EasyPal. Votre propre site est
+  annoncé aux autres quand « Site web / Digi-Sites » est activé.
+- **Clic droit sur la liste Stations** : Carte des stations…, Sites des stations…, Aller sur la
+  fréquence de cette station (par CAT), Vider la liste des stations.
+
 ## Version 0.42 — correction importante de la réception
 - **Réception réparée** : depuis la 0.37, avec « Coupe-QRM à la réception » coché (réglage
   d'origine), TxPix ne décodait plus aucune trame venant de la carte son (le coupe-QRM donnait

@@ -24,7 +24,7 @@ TEXT, MUTED, LABEL_BG = "#e4e8ee", "#8f9aa7", "#161c24"
 ME_COL = "#3b8ef0"
 COLORS = ((5, "#2fbf71", "+5 dB et plus"), (0, "#9be15d", "0 à +4 dB"),
           (-10, "#ffb347", "-10 à -1 dB"), (None, "#ff5d6c", "moins de -10 dB"))
-PERIODS = ("Dernière heure", "Aujourd'hui", "Tout")
+PERIODS = ("Dernière image", "Dernière heure", "Aujourd'hui", "Tout")      # 0.43 : « Dernière image »
 STEP, GROW, PULSE = 0.28, 0.75, 1.6           # secondes : écart entre deux arcs, tracé d'un arc, pulsation
 
 _DATA = None
@@ -172,13 +172,15 @@ class RxOkMap(ctk.CTkToplevel):
         self.btn_gif = ctk.CTkButton(top, text="Coller en TX", width=110, command=self.paste_tx)
         self.btn_gif.pack(side="right", padx=(0, 8))
         from lang import tr
-        self.v_period = ctk.StringVar(value=tr(app.conf.get("map_period", "Tout")))
+        if not app.conf.get("map_v043"):         # 0.43 : d'origine, seulement qui a décodé la dernière image
+            app.conf.update(map_v043=True, map_period="Dernière image", map_online=False, map_heard=False)
+        self.v_period = ctk.StringVar(value=tr(app.conf.get("map_period", "Dernière image")))
         ctk.CTkSegmentedButton(top, values=[tr(p) for p in PERIODS], variable=self.v_period,
                                command=lambda v: self._changed()).pack(side="right", padx=8)
         self.v_heard = tk.BooleanVar(value=bool(app.conf.get("map_heard", False)))
         ctk.CTkCheckBox(top, text="Stations entendues aussi", variable=self.v_heard,
                         command=self._changed).pack(side="right", padx=8)
-        self.v_online = tk.BooleanVar(value=bool(app.conf.get("map_online", True)))     # 0.35
+        self.v_online = tk.BooleanVar(value=bool(app.conf.get("map_online", False)))    # 0.35
         ctk.CTkCheckBox(top, text="Stations en ligne", variable=self.v_online,
                         command=self._changed).pack(side="right", padx=8)
         self.cv = tk.Canvas(self, bg=OCEAN, highlightthickness=0, bd=0)
@@ -225,13 +227,22 @@ class RxOkMap(ctk.CTkToplevel):
         p = prefixes.latlon(call)
         return (p, True) if p else (None, True)
 
+    def last_crc(self):
+        """0.43 : CRC de la dernière image envoyée (sinon : celle du dernier Rx OK reçu)."""
+        c = getattr(self.app, "last_sent_crc", None)
+        if c is None and self.app.rxok:
+            c = self.app.rxok[0].get("crc")
+        return c
+
     def stations(self):
         now = time.time()
-        lim = {"Dernière heure": 3600, "Aujourd'hui": 86400}.get(self.period())
+        per = self.period()
+        lim = {"Dernière heure": 3600, "Aujourd'hui": 86400}.get(per)
+        last = self.last_crc() if per == "Dernière image" else None
         out, seen = [], set()
         for ok in self.app.rxok:                         # du plus récent au plus ancien
             k = hframe.file_call(ok["call"])
-            if k in seen or (lim and now - ok["time"] > lim):
+            if k in seen or (lim and now - ok["time"] > lim) or (per == "Dernière image" and ok.get("crc") != last):
                 continue
             seen.add(k)
             pos, approx = self._pos(ok["call"], ok.get("loc"))
