@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.8"
+VERSION = "0.44.9"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4194,45 +4194,54 @@ class App(ctk.CTk):
             x = dsp.resample(x, int(fs), FS_CARD)
         return (0.9 * lvl * x).astype(np.float32)
 
-    WAIT_CALM_S = 3.0          # 0.44.7 : calme continu demandé avant d'émettre
-    WAIT_RISE_DB = 3.0         # son de la bande au-dessus du calme de la dernière minute
-    WAIT_FRAME_S = 10.0        # une trame TxPix reçue il y a moins de 10 s : fréquence occupée
+    WAIT_CALM_S = 2.0          # 0.44.9 : la station repassée en réception, encore 2 s avant d'émettre
+    WAIT_MAX_S = 300           # 0.44.9 : 5 min au plus
+    BANDS = ((1800e3, 2000e3, "160 m"), (3500e3, 4000e3, "80 m"), (5250e3, 5450e3, "60 m"),
+             (7000e3, 7300e3, "40 m"), (10100e3, 10150e3, "30 m"), (14000e3, 14350e3, "20 m"),
+             (18068e3, 18168e3, "17 m"), (21000e3, 21450e3, "15 m"), (24890e3, 24990e3, "12 m"),
+             (28000e3, 29700e3, "10 m"), (50000e3, 54000e3, "6 m"))
+
+    @classmethod
+    def band_of(cls, hz):
+        for lo, hi, name in cls.BANDS:
+            if lo <= hz <= hi:
+                return name
+        return None
 
     def _freq_busy(self):
-        """0.44.7 (comme HFImage, plus le niveau) : fréquence occupée ? -> raison, ou None."""
+        """0.44.9 (demande de F4GOP) : occupée si une station de la liste est en rouge (en émission)
+        sur la même bande, ou si une trame TxPix est en cours de réception (mot de synchro presque
+        parfait : le bruit ne le déclenche pas). Plus de critère de niveau sonore (trop sensible au bruit).
+        -> raison, ou None."""
         now = time.time()
         if self.in_stream is not None:
             d = self.rx_demod
             if d is not None and now - getattr(d, "last_strong", 0) < 2:
                 return tr("trame TxPix en cours")
-            if now - getattr(self, "_last_frame_t", 0) < self.WAIT_FRAME_S:
-                return tr("trame TxPix reçue à l'instant")
-            wf = self.rx_wf
-            rise = wf.level_rise(1.0) if wf is not None else None
-            if rise is not None and rise > self.WAIT_RISE_DB:
-                return tr("signal sur la fréquence (+{0} dB)").format("%.0f" % rise)
         f = getattr(self, "rig_freq", None) or self.dial_hz()
         if f:
+            band = self.band_of(f)
             me = hframe.file_call(self.callsign() or "#")
             for d in list(self.online.values()):
                 try:
-                    near = abs(int(d.get("freq") or 0) - int(f)) <= 3000
+                    g = int(d.get("freq") or 0)
                 except (TypeError, ValueError):
-                    near = False
+                    continue
+                same = (band is not None and self.band_of(g) == band) or abs(g - int(f)) <= 3000
                 c = str(d.get("call") or "")
-                if near and d.get("state") == "TX" and c and hframe.file_call(c) != me \
+                if same and d.get("state") == "TX" and c and hframe.file_call(c) != me \
                         and now - float(d.get("seen") or 0) < 60:
-                    return tr("{0} en émission").format(c)
+                    return tr("{0} en émission sur {1}").format(c, band or ("%.3f MHz" % (g / 1e6)).replace(".", ","))
         return None
 
     def _wait_free(self, what):
-        """« Attendre fréquence libre » : l'émission part après 3 s de calme continu (2 min au plus)."""
+        """« Attendre fréquence libre » : départ 2 s après la fin de l'émission attendue (5 min au plus)."""
         if not self.v_waitfree.get():
             return True
         t0 = time.time()
         calm_since = None
         said = None
-        while time.time() - t0 < 120:
+        while time.time() - t0 < self.WAIT_MAX_S:
             if self.stop_tx_flag.is_set():
                 return False
             why = self._freq_busy()
@@ -4251,7 +4260,7 @@ class App(ctk.CTk):
                 self.ui(self.set_status, tr("Fréquence occupée ({0}) : en attente {1} s…").format(
                     why, int(now - t0)))
             time.sleep(0.25)
-        self.ui(self.log, tr("Fréquence toujours occupée après 2 min : {0} annulé.").format(what))
+        self.ui(self.log, tr("Fréquence toujours occupée après 5 min : {0} annulé.").format(what))
         return False
 
     def _transmit(self, sig, what, wrap_wav=True, wait=True):

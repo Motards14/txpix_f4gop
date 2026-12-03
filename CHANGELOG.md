@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.9 — Attendre fréquence libre selon la liste Stations
+- La fréquence est occupée quand une station de la liste est en rouge (en émission) sur la même
+  bande (160 m à 6 m), ou quand une trame TxPix est en cours de réception. TxPix part 2 s après la
+  fin de cette émission (5 min d'attente au plus). Le critère du niveau sonore est retiré : un peu
+  de bruit bloquait l'émission (signalé par F4GOP).
+
 ## Version 0.44.8 — Ma station, effacer le log
 - ⚙ → « Ma station (infos sur les images)… » (aussi dans Réglages → Station) : la fenêtre « Mes
   conditions de trafic » d'HFImage. Poste (vide = lu par le CAT), puissance, antenne, QTH, autre ;
