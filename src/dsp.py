@@ -29,6 +29,8 @@ class Fir:
         """Filtre x ; avec step > 1, ne calcule qu'une sortie sur `step` (décimation), à partir de
         l'indice `phase` de ce morceau. -> sorties filtrées."""
         x = np.asarray(x)
+        if not len(x):                            # 0.42 : morceau vide -> rien (l'état ne bouge pas)
+            return np.zeros(0, self.hist.dtype)
         buf = np.concatenate([self.hist, x.astype(self.hist.dtype, copy=False)])
         nt = len(self.taps)
         if nt > 1:
@@ -44,6 +46,8 @@ class Fir:
 
 
 def _conv_valid(buf, taps):
+    if len(buf) < len(taps):                      # np.convolve inverserait les deux : jamais
+        return np.zeros(0, buf.dtype)
     if np.iscomplexobj(buf):
         return np.convolve(buf.real, taps, "valid") + 1j * np.convolve(buf.imag, taps, "valid")
     return np.convolve(buf, taps, "valid")

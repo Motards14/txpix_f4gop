@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.42 — correction importante de la réception
+- **Réception réparée** : depuis la 0.37, avec « Coupe-QRM à la réception » coché (réglage
+  d'origine), TxPix ne décodait plus aucune trame venant de la carte son (le coupe-QRM donnait
+  parfois un paquet vide au décodeur, qui se déréglait). Corrigé ; mesures dans la vraie chaîne
+  (48 kHz, par paquets) : sans QRM, 100 % à −3 dB avec ou sans coupe-QRM ; porteuse 10 dB plus
+  forte que le signal : 0 % sans, 100 % avec.
+- Nouveau test automatique de la vraie chaîne de réception avant chaque publication.
+
 ## Version 0.41 — cartes son sans doublons, 1500 Hz
 - Cartes son : chaque carte n'apparaît plus qu'une fois, en MME (conseillé pour les Kenwood), sans
   « Mappeur de sons Microsoft » ni « Pilote de capture audio principal ». Case « Afficher tous les

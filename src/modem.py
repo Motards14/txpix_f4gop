@@ -250,6 +250,8 @@ class StreamDemod:
         self.last_sync = 0.0
 
     def feed(self, audio):
+        if not len(audio):                        # 0.42 : morceau vide (coupe-QRM) : rien à faire
+            return []
         found = []
         for off, ch in self.chans:
             ch.buf = np.concatenate([ch.buf, ch.dc.process(np.asarray(audio, float))])

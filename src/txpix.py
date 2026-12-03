@@ -62,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.41"
+VERSION = "0.42"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4289,8 +4289,10 @@ class App(ctk.CTk):
                     qf = qrmfilter.QrmFilter(fc)
                 elif not on:
                     qf = None
-                for fr in demod.feed(qf.process(a) if qf is not None else a):
-                    self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
+                y = qf.process(a) if qf is not None else a
+                if len(y):                        # 0.42 : jamais de morceau vide au décodeur
+                    for fr in demod.feed(y):
+                        self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
             except Exception as e:
                 self.q.put(("log", "ERREUR décodage : %s" % e))
 
