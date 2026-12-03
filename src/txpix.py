@@ -25,6 +25,12 @@ import shutil
 import wave
 from tkinter import ttk, filedialog, messagebox
 
+# 0.44.4 : NumPy sur un seul fil. Sur un PC à beaucoup de cœurs, chaque petit calcul du décodeur
+# (paquets de 0,1 s) était réparti sur tous les cœurs : l'organisation coûtait plus que le calcul,
+# et l'affichage attendait (mesure de F4GOP : décodeur 25 %, clics jusqu'à 143 ms de retard).
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+           "VECLIB_MAXIMUM_THREADS"):
+    os.environ.setdefault(_v, "1")
 import customtkinter as ctk
 import numpy as np
 import dsp                 # 0.34 : filtres en numpy seul (scipy retiré : ouverture plus rapide)
@@ -66,7 +72,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.3"
+VERSION = "0.44.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1185,14 +1191,48 @@ class App(ctk.CTk):
 
     def _ensure_page(self, name):
         """Dessine l'onglet Réglages ou Simulation la première fois qu'on l'ouvre (0.34)."""
+        gen = self._page_gens.pop(name, None)    # 0.44.4 : préparation en cours : on la termine
+        if gen is not None:
+            t0 = time.perf_counter()
+            while True:
+                try:
+                    next(gen)
+                except StopIteration as e:
+                    self._page_done(name, e.value, t0)
+                    return
         fn = self._lazy_pages.pop(name, None)
         if fn is not None:
             t0 = time.perf_counter()
-            fn(self.tabs.tab(name)).pack(fill="both", expand=True)
-            self._shape_buttons(self.tabs.tab(name))
-            self._update_pills()
-            ms = (time.perf_counter() - t0) * 1000
-            self._open_ms["Onglet " + name] = (ms, ms)      # 0.44.3
+            self._page_done(name, fn(self.tabs.tab(name)), t0)
+
+    def _page_done(self, name, frame, t0):
+        frame.pack(fill="both", expand=True)
+        self._shape_buttons(self.tabs.tab(name))
+        self._update_pills()
+        ms = (time.perf_counter() - t0) * 1000
+        self._open_ms["Onglet " + name] = (ms, ms)      # 0.44.3
+
+    def _prebuild_pages(self):
+        """0.44.4 : prépare l'onglet Réglages en arrière-plan, par petits morceaux (onglet caché :
+        rien n'est redessiné à l'écran), pour que le premier clic soit immédiat."""
+        if "Réglages" not in self._lazy_pages or self.tabs.get() == "Réglages":
+            return
+        self._lazy_pages.pop("Réglages")
+        gen = self._page_gens["Réglages"] = self._page_settings_steps(self.tabs.tab("Réglages"))
+        t0 = time.perf_counter()
+
+        def step():
+            if self._page_gens.get("Réglages") is not gen:
+                return                            # terminée entre-temps par un clic
+            try:
+                next(gen)
+            except StopIteration as e:
+                self._page_gens.pop("Réglages", None)
+                self._page_done("Réglages", e.value, t0)
+                self._open_ms["Onglet Réglages (préparé en arrière-plan)"] = self._open_ms.pop("Onglet Réglages")
+                return
+            self.after(40, step)
+        step()
 
     def _build(self):
         self.grid_columnconfigure(0, weight=1)
@@ -1302,6 +1342,8 @@ class App(ctk.CTk):
         self.grid_rx = self._grid_tab(self.tabs.tab("30 dernières RX"), RX_DIR)
         self.grid_tx = self._grid_tab(self.tabs.tab("30 dernières TX"), TX_DIR)
         self._lazy_pages = {"Simulation": self._page_sim, "Réglages": self._page_settings}   # 0.34 : au 1er clic
+        self._page_gens = {}                      # 0.44.4 : pages en cours de préparation
+        self.after(5000, self._prebuild_pages)
         _set = self.tabs.set
         self.tabs.set = lambda name: (self._ensure_page(name), _set(name))
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
@@ -1538,8 +1580,10 @@ class App(ctk.CTk):
         # barres (0.23 : redessinées seulement si la valeur change)
         pb, val = self.bar["lvl"]
         if self.in_stream is not None and self.rx_dbfs is not None:
-            self._pb(pb, (self.rx_dbfs + 80) / 80)
-            self._cfg(val, text="%.0f dBFS" % self.rx_dbfs)
+            if now - getattr(self, "_lvl_t", 0) >= 0.4:  # 0.44.4 : niveau redessiné 2,5 fois/s au plus
+                self._lvl_t = now
+                self._pb(pb, (self.rx_dbfs + 80) / 80)
+                self._cfg(val, text="%.0f dBFS" % self.rx_dbfs)
         else:
             self._pb(pb, 0)
             self._cfg(val, text="—")
@@ -2334,6 +2378,17 @@ class App(ctk.CTk):
 
     # --------------------------------------------------------- page réglages
     def _page_settings(self, parent):
+        """Onglet Réglages d'un coup (premier clic avant la préparation en arrière-plan)."""
+        g = self._page_settings_steps(parent)
+        while True:
+            try:
+                next(g)
+            except StopIteration as e:
+                return e.value
+
+    def _page_settings_steps(self, parent):
+        """0.44.4 : l'onglet Réglages par morceaux (yield entre les cartes) : il est préparé en
+        arrière-plan après l'ouverture, sans bloquer l'affichage."""
         p = ctk.CTkScrollableFrame(parent, fg_color="transparent")
         p.grid_columnconfigure((0, 1), weight=1, uniform="s")
 
@@ -2367,6 +2422,7 @@ class App(ctk.CTk):
                         checkbox_height=16, font=ctk.CTkFont(size=11),
                         command=lambda: (self.conf.update(keep_fc=bool(self.v_keepfc.get())), self.save_conf())
                         ).pack(side="left", padx=10)
+        yield
         ctk.CTkLabel(g, text="Locator", text_color=C_MUTED).grid(row=8, column=0, sticky="w", pady=6)
         el = ctk.CTkEntry(g, textvariable=self.v_loc, width=100)
         el.grid(row=8, column=1, sticky="w", padx=12)
@@ -2386,6 +2442,7 @@ class App(ctk.CTk):
         ctk.CTkSwitch(g, text="Demander avant de fermer", variable=self.v_confclose,
                       command=lambda: (self.conf.update(confirm_close=bool(self.v_confclose.get())),
                                        self.save_conf())).grid(row=18, column=1, sticky="w", padx=12, pady=(0, 6))
+        yield
         ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=10, column=0, sticky="w", pady=6)
         ctk.CTkSegmentedButton(g, values=["1×", "2×", "3×"], variable=self.v_rep,
                                command=lambda v: self._update_preview()).grid(row=10, column=1, sticky="w", padx=12)
@@ -2399,6 +2456,7 @@ class App(ctk.CTk):
         if self.look_name != look.TXPIX:
             sb.configure(state="disabled")         # l'ambiance choisie décide (Réglages → Apparence)
 
+        yield
         au = card(p, "Carte son", C_ACCENT)
         au.grid(row=0, column=1, sticky="nsew", padx=(7, 0), pady=(0, 14))
         g = ctk.CTkFrame(au, fg_color="transparent")
@@ -2412,6 +2470,7 @@ class App(ctk.CTk):
         self.om_in = ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
                                        dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx()))
         self.om_in.grid(row=1, column=1, sticky="w", padx=12)
+        yield
         ctk.CTkLabel(g, text="Niveau d'émission", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
         ctk.CTkSlider(g, from_=0.02, to=0.9, variable=self.v_lvl, width=300,
                       command=lambda v: self.save_conf()).grid(row=2, column=1, sticky="w", padx=12)
@@ -2444,6 +2503,7 @@ class App(ctk.CTk):
                      text_color=C_WARN, font=ctk.CTkFont(size=11), wraplength=300, justify="left").grid(
             row=8, column=1, sticky="w", padx=12)
 
+        yield
         rg = card(p, "Poste radio (CAT / PTT)", C_ACCENT)
         rg.grid(row=1, column=0, sticky="nsew", padx=(0, 7))
         self.lb_radio = ctk.CTkLabel(rg, text="", text_color=C_MUTED, justify="left", wraplength=420)
@@ -2451,6 +2511,7 @@ class App(ctk.CTk):
         ctk.CTkButton(rg, text="Régler le poste radio…", command=self.radio_dialog).pack(
             anchor="w", padx=14, pady=(4, 14))
 
+        yield
         sv = card(p, "Serveur hybride (FTP)", C_ACCENT)
         sv.grid(row=1, column=1, sticky="nsew", padx=(7, 0))
         self.lb_srv = ctk.CTkLabel(sv, text="", text_color=C_MUTED, justify="left", wraplength=420)
@@ -2458,7 +2519,10 @@ class App(ctk.CTk):
         ctk.CTkButton(sv, text="Régler le serveur…", command=self.server_dialog).pack(
             anchor="w", padx=14, pady=(4, 14))
 
-        self._look_card(p).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        yield
+        lk = yield from self._look_card_steps(p)
+        lk.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        yield
 
         wb = card(p, "Site web / Digi-Sites", C_ACCENT)
         wb.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
@@ -2468,7 +2532,9 @@ class App(ctk.CTk):
             anchor="w", padx=14, pady=(4, 14))
         self._web_label()
 
+        yield
         self._net_card(p).grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))   # 0.35
+        yield
 
         dd = card(p, "Dossier de TxPix et mises à jour", C_ACCENT)
         dd.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(14, 0))
@@ -2491,6 +2557,7 @@ class App(ctk.CTk):
                       hover_color=C_BORDER, command=lambda: self.check_update(quiet=False)).grid(
             row=4, column=1, sticky="w", padx=12, pady=(2, 14))
 
+        yield
         ab = card(p, "À propos", C_ACCENT)
         ab.grid(row=6, column=0, columnspan=2, sticky="ew", pady=14)
         ctk.CTkLabel(ab, text="TxPix F4GOP  v%s  ·  %s  ·  f4gop.denis@gmail.com\n%s\n%s" % (
@@ -2502,6 +2569,16 @@ class App(ctk.CTk):
 
     # ------------------------------------------- apparence (police, ambiance), comme HFImage
     def _look_card(self, p):
+        """Carte Apparence d'un coup."""
+        g = self._look_card_steps(p)
+        while True:
+            try:
+                next(g)
+            except StopIteration as e:
+                return e.value
+
+    def _look_card_steps(self, p):
+        """0.44.4 : par morceaux (préparation de Réglages en arrière-plan)."""
         lk = card(p, "Apparence", C_ACCENT)
         g = ctk.CTkFrame(lk, fg_color="transparent")
         g.pack(fill="x", padx=14, pady=(4, 12))
@@ -2523,6 +2600,7 @@ class App(ctk.CTk):
         ctk.CTkCheckBox(r0, text="Gras", variable=self.v_fbold,
                         command=lambda: self._look_changed(font_bold=bool(self.v_fbold.get()))).pack(
             side="left", padx=12)
+        yield
         lab(1, "Couleur du texte")
         r1 = ctk.CTkFrame(g, fg_color="transparent")
         r1.grid(row=1, column=1, columnspan=2, sticky="w", padx=12)
@@ -2531,6 +2609,7 @@ class App(ctk.CTk):
         ctk.CTkButton(r1, text="Choisir…", width=90, command=self._pick_text_color).pack(side="left", padx=6)
         ctk.CTkButton(r1, text="Couleur du thème", width=130,
                       command=lambda: self._look_changed(text_color="")).pack(side="left")
+        yield
         lab(2, "Ambiance")
         r2 = ctk.CTkFrame(g, fg_color="transparent")
         r2.grid(row=2, column=1, columnspan=2, sticky="w", padx=12)
@@ -2541,6 +2620,7 @@ class App(ctk.CTk):
         ctk.CTkButton(r2, text="Couleur…", width=90, command=self._pick_amb_color).pack(side="left", padx=6)
         self.lb_season = ctk.CTkLabel(r2, text="", text_color=C_WARN)
         self.lb_season.pack(side="left", padx=6)
+        yield
         self.v_season = tk.BooleanVar(value=bool(c.get("season_theme")))
         self.v_round = tk.BooleanVar(value=bool(c.get("round_btn", True)))
         self.v_btn3d = tk.BooleanVar(value=bool(c.get("btn_3d")))

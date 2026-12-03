@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.4 — plus réactif sur les PC à beaucoup de cœurs
+- NumPy calcule sur un seul fil : sur un PC à 12 cœurs, chaque petit paquet de son était réparti
+  sur tous les cœurs, ce qui coûtait plus que le calcul et faisait attendre l'affichage.
+- L'onglet Réglages est préparé en arrière-plan quelques secondes après l'ouverture, par petits
+  morceaux (moins de 0,1 s chacun) : le premier clic est immédiat (avant : 1,2 s chez F4GOP).
+- Le niveau d'entrée (barre et dBFS) n'est plus redessiné que 2,5 fois par seconde.
+
 ## Version 0.44.3 — réactivité, mesure de la vitesse
 - ⚙ → « Mesurer la vitesse… » : TxPix se mesure pendant 20 s pendant qu'on s'en sert (retard des
   clics, temps de chaque tâche d'affichage, décodeur, ouverture des fenêtres, système, écran) ;
