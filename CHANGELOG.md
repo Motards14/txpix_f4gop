@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.12.1 — correction
+- Réglages → Poste radio : le cadre « S-mètre » (Correction du S-mètre) n'apparaissait pas : un
+  ancien réglage cachait tout ce qui contenait le mot « S-mètre » dans cette fenêtre.
+
 ## Version 0.44.12 — S-mètre plus juste et plus réactif
 - S-mètre lu toutes les 0,5 s (avant : 2 s) ; il monte tout de suite et redescend en environ 1 s,
   comme une aiguille. Fréquence et mode restent lus toutes les 2 s.

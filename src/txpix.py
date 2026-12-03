@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.12"
+VERSION = "0.44.12.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1118,7 +1118,9 @@ class App(ctk.CTk):
             return
         self._style_ttk()
         self._radio_win = radiodlg.RadioDialog(self)
-        self._hide_widget(self._radio_win, "S-mètre")     # pas de S-mètre dans TxPix
+        # le S-mètre est toujours affiché dans TxPix : seule la case d'HFImage est cachée (0.44.12.1 : pas le
+        # cadre « S-mètre » de la correction, qui contient aussi ce mot)
+        self._hide_widget(self._radio_win, "Afficher le S-mètre du poste")
 
     def _hide_widget(self, root, text):
         for w in root.winfo_children():
