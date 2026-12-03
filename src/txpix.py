@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44"
+VERSION = "0.44.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3334,7 +3334,7 @@ class App(ctk.CTk):
         w = self._tx_size() or limit
         if limit and w:
             w = min(w, limit)
-        txt = self.conf.get("msg", "") if self.v_txtinc.get() else None
+        txt = self.inc_text() if self.v_txtinc.get() else None
         key = ("base", id(self.src_img), w, self.deco.key() if self.deco.shown() else "", txt)
         c = self._prep_cache.get("base")
         if c and c[0] == key:
@@ -3369,7 +3369,7 @@ class App(ctk.CTk):
         if self._animated_src() or (bubs and bubbles.has_anim(bubs)):
             # GIF animé (émoticônes animées, bandeau défilant, ou GIF d'origine animé)
             key = ("gif", id(self.src_img), self._tx_size(), bj, self.deco.key(),
-                   self.conf.get("msg") if self.v_txtinc.get() else None)
+                   self.inc_text() if self.v_txtinc.get() else None)
             c = self._prep_cache.get("gif")
             if c and c[0] == key:
                 return c[1]
@@ -4018,8 +4018,13 @@ class App(ctk.CTk):
     def _73_text(self):
         return "73 de %s" % self.callsign()
 
+    def inc_text(self):
+        """0.44.1 : texte inclus sur l'image, sur une seule ligne (un retour à la ligne empêchait
+        Pillow de dessiner le bandeau : « can't measure length of multiline text »)."""
+        return " ".join(str(self.conf.get("msg") or "").split())
+
     def send_text(self, text):
-        text = (text or "").strip()
+        text = " ".join((text or "").split())
         if not text or self.tx_busy:
             return
         if not self.callsign():
@@ -4117,8 +4122,10 @@ class App(ctk.CTk):
             n = len(box.get("1.0", "end").strip().encode("utf-8"))
             cnt.configure(text="%d / %d" % (n, hframe.TEXT_MAX),
                           text_color=C_TX if n > hframe.TEXT_MAX else C_MUTED)
-            self.conf["msg"] = box.get("1.0", "end").strip()
+            self.conf["msg"] = " ".join(box.get("1.0", "end").split())     # 0.44.1 : une seule ligne
         box.bind("<KeyRelease>", count)
+        box.bind("<Return>", lambda e: "break")     # 0.44.1 : pas de retour à la ligne (message d'une ligne)
+        box.bind("<KP_Enter>", lambda e: "break")
         count()
         bf = ctk.CTkFrame(c, fg_color="transparent")
         bf.pack(fill="x", padx=12, pady=(2, 10))
@@ -4379,7 +4386,7 @@ class App(ctk.CTk):
         w, h = img.size
         bh = max(22, int(h * 0.075))
         txt = "  ·  ".join(t for t in (self.callsign(), time.strftime("%d/%m/%Y %H:%M"),
-                                       self.conf.get("msg", "").strip()) if t)
+                                       self.inc_text()) if t)
         band = Image.new("RGBA", (w, bh), (0, 0, 0, 150))
         img.paste(band, (0, h - bh), band)
         d = ImageDraw.Draw(img)

@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.1 — correction : images impossibles à charger
+- Si le texte inclus sur l'image (« Txt inclus ») contenait un retour à la ligne, plus aucune
+  image ne se chargeait (« can't measure length of multiline text »). Les retours à la ligne
+  deviennent des espaces, et la touche Entrée n'ajoute plus de ligne dans « Envoi texte ».
+- Nouvel essai automatique avant chaque publication : image avec un texte inclus sur deux lignes.
+
 ## Version 0.44 — messages avec accusé de réception
 - Nouvelle fenêtre « Envoi texte », comme HFImage : texte (65 caractères), CQ, 73, « Inclure ce
   texte avec l'image », « Envoyer le texte seul », et le tableau « Messages envoyés — reçus par »

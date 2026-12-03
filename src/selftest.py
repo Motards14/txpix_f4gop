@@ -105,6 +105,21 @@ def gui(app_class, path):
                     errs.append("onglet %s : %s" % (names[i], e))
                 app.after(400, lambda: tour(names, i + 1))
             else:
+                try:                              # 0.44.1 : texte inclus sur deux lignes (bogue de la 0.44)
+                    import tempfile
+                    from PIL import Image
+                    p = os.path.join(tempfile.mkdtemp(), "essai.jpg")
+                    Image.new("RGB", (640, 480), (40, 90, 160)).save(p)
+                    app.conf["msg"], old = "ligne 1\nligne 2", app.conf.get("msg")
+                    app.v_txtinc.set(True)
+                    app.load_image(p)
+                    app.tx_base()
+                    app._overlay(Image.new("RGB", (640, 480)))
+                    lines.append("Texte inclus sur deux lignes : OK")
+                    app.conf["msg"] = old
+                    app.v_txtinc.set(False)
+                except Exception:
+                    errs.append("texte inclus : " + traceback.format_exc())
                 mod = sys.modules.get(app_class.__module__)
                 lines.append("Dossier : %s" % getattr(mod, "DATA_DIR", "?"))
                 app.after(500, lambda: app.on_close())
