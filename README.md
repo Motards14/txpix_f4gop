@@ -37,7 +37,7 @@ Dernière version : **[Releases → latest](https://github.com/Motards14/txpix_f
   waterfall, image du correspondant, logo, bulles et émoticônes animées, Site web / Digi-Sites,
   apparence comme HFImage.
 
-Mode d'emploi complet : [`src/LISEZMOI.txt`](src/LISEZMOI.txt) · Nouveautés : [`CHANGELOG.md`](CHANGELOG.md)
+Mode d'emploi : [PDF en français](src/TxPix_mode_emploi.pdf) · [PDF in English](src/TxPix_user_manual_EN.pdf) · [`src/LISEZMOI.txt`](src/LISEZMOI.txt) · Nouveautés : [`CHANGELOG.md`](CHANGELOG.md)
 
 ## English
 

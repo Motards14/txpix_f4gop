@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.40 — mode d'emploi PDF
+- **Mode d'emploi** illustré en PDF, en français et en anglais (13 pages) : roue crantée ⚙ →
+  « Mode d'emploi (PDF) » (français si TxPix est en français, sinon anglais). Aussi sur GitHub :
+  `src/TxPix_mode_emploi.pdf` et `src/TxPix_user_manual_EN.pdf`.
+- Textes « À propos » et « Ouvrir » traduits.
+
 ## Version 0.39 — renvoyer une image
 - « 30 dernières RX » : clic droit → **Renvoyer cette image en TX** : l'image reçue devient
   l'image à émettre, entière et telle quelle (GIF animé compris), sous votre indicatif.

@@ -62,7 +62,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.39"
+VERSION = "0.40"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2221,9 +2221,10 @@ class App(ctk.CTk):
 
         ab = card(p, "À propos", C_ACCENT)
         ab.grid(row=6, column=0, columnspan=2, sticky="ew", pady=14)
-        ctk.CTkLabel(ab, text="TxPix F4GOP  v%s  ·  licence GNU GPL v3  ·  f4gop.denis@gmail.com\n"
-                              "Écrit par F4GOP avec l'aide d'une intelligence artificielle (Claude, Anthropic).\n"
-                              "Poste radio et envoi FTP : modules d'HFImage F4GOP." % VERSION,
+        ctk.CTkLabel(ab, text="TxPix F4GOP  v%s  ·  %s  ·  f4gop.denis@gmail.com\n%s\n%s" % (
+                         VERSION, tr("licence GNU GPL v3"),
+                         tr("Écrit par F4GOP avec l'aide d'une intelligence artificielle (Claude, Anthropic)."),
+                         tr("Poste radio et envoi FTP : modules d'HFImage F4GOP.")),
                      text_color=C_MUTED, justify="left").pack(anchor="w", padx=14, pady=(4, 14))
         return p
 
@@ -2440,6 +2441,23 @@ class App(ctk.CTk):
             pass
         self.wait_window(w)
         return res["path"]
+
+    def open_manual(self):
+        """0.40 : mode d'emploi PDF (français, sinon anglais), copié dans le dossier de TxPix pour
+        rester ouvrable par le lecteur PDF (comme HFImage)."""
+        name = "TxPix_mode_emploi.pdf" if lang.i18n.get_lang() == "fr" else "TxPix_user_manual_EN.pdf"
+        here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        src = os.path.join(here, name)
+        if not os.path.exists(src):
+            messagebox.showerror("TxPix", tr("Mode d'emploi introuvable."))
+            return
+        try:
+            dst = os.path.join(DATA_DIR, name)
+            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(src):
+                shutil.copyfile(src, dst)
+        except OSError:
+            dst = src
+        self._open_path(dst)
 
     @staticmethod
     def data_dir():
@@ -4377,6 +4395,7 @@ class App(ctk.CTk):
         m.add_separator()
         m.add_command(label="Dossier des fichiers WAV",
                       command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
+        m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
         m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))
         m.add_command(label="À propos de TxPix", command=self.about)

@@ -16,7 +16,7 @@ if not WIN:
 from PyInstaller.utils.hooks import collect_data_files
 MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg']   # modules de TxPix (src/*.py)
 _datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('LICENSE.txt', '.'),
-          ('LISEZMOI.txt', '.'), ('emoji/*.png', 'emoji')]
+          ('LISEZMOI.txt', '.'), ('TxPix_mode_emploi.pdf', '.'), ('TxPix_user_manual_EN.pdf', '.'), ('emoji/*.png', 'emoji')]
 _datas += collect_data_files('customtkinter') + collect_data_files('certifi')
 
 a = Analysis(['txpix.py'], pathex=['.'],

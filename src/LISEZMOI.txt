@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.39
+TxPix F4GOP  -  version 0.40
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -9,6 +9,9 @@ Images en mode hybride, annoncées par une trame GMSK sur la HF.
 TxPix est dédié à Richard B. Come, W3WVG (Dick), d'Erie, Pennsylvanie, USA, auteur d'EZ Pix
 et de Digi-Sites, en remerciement pour son travail au service des radioamateurs qui échangent
 des images.  —  Denis F4GOP
+
+Mode d'emploi complet (0.40) : roue crantée ⚙ → « Mode d'emploi (PDF) » (TxPix_mode_emploi.pdf,
+en anglais : TxPix_user_manual_EN.pdf).
 
 Téléchargement et mise à jour (0.33)
 - Le programme se télécharge sur https://github.com/Motards14/txpix_f4gop/releases/latest :
