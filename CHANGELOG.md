@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.8 — Ma station, effacer le log
+- ⚙ → « Ma station (infos sur les images)… » (aussi dans Réglages → Station) : la fenêtre « Mes
+  conditions de trafic » d'HFImage. Poste (vide = lu par le CAT), puissance, antenne, QTH, autre ;
+  indicatif, locator, fréquence, date et heure ; position, taille, police et couleurs. Le bandeau
+  est ajouté sur les images émises si « Ajouter ces informations sur les images émises » est coché.
+- Onglet Log : « Effacer le log… » (une copie stations_sauvegarde_date.csv est gardée dans le
+  dossier TxPix). Onglet Journal : bouton « Effacer ».
+
 ## Version 0.44.7 — fréquence libre, ARRÊTER, Rx OK, décodeur allégé
 - « Attendre fréquence libre » : fréquence occupée si une trame TxPix est en cours ou vient d'être
   reçue, si le son 300-2700 Hz dépasse de 3 dB le calme de la dernière minute (voix, HFImage,

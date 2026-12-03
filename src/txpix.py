@@ -57,6 +57,8 @@ import translate
 import webbrowser
 import datadir
 import presence
+import trafic
+import clocktz
 import sites
 import qrmfilter
 import updater
@@ -72,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.7"
+VERSION = "0.44.8"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1382,9 +1384,15 @@ class App(ctk.CTk):
                      font=ctk.CTkFont(family="Consolas", size=12), text_color=C_MUTED).pack(side="left")
         ctk.CTkButton(lh, text="Exporter (CSV)…", width=130, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.export_log).pack(side="right")
+        ctk.CTkButton(lh, text="Effacer le log…", width=130, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.clear_log).pack(side="right", padx=6)     # 0.44.8
         self.logst = ctk.CTkTextbox(lt, font=ctk.CTkFont(family="Consolas", size=12), fg_color=C_CARD2,
                                     text_color=C_TEXT)
         self.logst.pack(fill="both", expand=True, padx=6, pady=6)
+        jh = ctk.CTkFrame(self.tabs.tab("Journal"), fg_color="transparent")       # 0.44.8
+        jh.pack(fill="x", padx=6)
+        ctk.CTkButton(jh, text="Effacer", width=100, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=lambda: self.logbox.delete("1.0", "end")).pack(side="right")
         self.logbox = ctk.CTkTextbox(self.tabs.tab("Journal"), font=ctk.CTkFont(family="Consolas", size=12),
                                      fg_color=C_CARD2, text_color=C_TEXT)
         self.logbox.pack(fill="both", expand=True, padx=6, pady=6)
@@ -2489,6 +2497,9 @@ class App(ctk.CTk):
         sb = ctk.CTkSegmentedButton(g, values=[tr("Sombre"), tr("Clair")], variable=self.v_app,
                                     command=lambda v: self._appearance(lang.back(v, ("Sombre", "Clair"))))
         sb.grid(row=4, column=1, sticky="w", padx=12)
+        ctk.CTkButton(g, text="Ma station (infos sur les images)…", fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.trafic_dialog).grid(row=20, column=1, sticky="w",
+                                                                            padx=12, pady=(4, 6))   # 0.44.8
         if self.look_name != look.TXPIX:
             sb.configure(state="disabled")         # l'ambiance choisie décide (Réglages → Apparence)
 
@@ -3472,6 +3483,210 @@ class App(ctk.CTk):
         size = self.v_size.get()
         return None if size == "Originale" else int(size.split()[0])
 
+    # ------------------------------------------------- 0.44.8 : Ma station (comme HFImage)
+    @_timed("Ma station")
+    def trafic_dialog(self):
+        """Fenêtre « Mes conditions de trafic » (bandeau incrusté sur l'image émise)."""
+        w = getattr(self, "_tc_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        self._style_ttk()
+        w = self._tc_win = tk.Toplevel(self)
+        w.title("TxPix — " + tr("Ma station (infos sur les images)"))
+        w.transient(self)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        c = dict(trafic.DEFAULT, **{k: v for k, v in self.conf.items() if k.startswith("tc_")})
+        model = getattr(self.rig, "model", "") if self.rig is not None else ""
+        v = {k: tk.StringVar(value=str(c[k])) for k in ("tc_rig", "tc_power", "tc_ant", "tc_qth", "tc_extra")}
+        b = {k: tk.BooleanVar(value=bool(c[k])) for k in ("tc_on", "tc_call", "tc_loc", "tc_freq", "tc_date")}
+        pos_names = {"bas": tr("En bas"), "haut": tr("En haut")}
+        size_names = {"petite": tr("Petite"), "normale": tr("Normale"), "grande": tr("Grande")}
+        v_pos = tk.StringVar(value=pos_names.get(c["tc_pos"], pos_names["bas"]))
+        v_size = tk.StringVar(value=size_names.get(c["tc_size"], size_names["normale"]))
+        ttk.Checkbutton(f, text="Ajouter ces informations sur les images émises", variable=b["tc_on"]).grid(
+            row=0, column=0, columnspan=3, sticky="w")
+        rows = [("Poste", "tc_rig", tr("vide = poste lu par CAT") + (f" ({model})" if model else "")),
+                ("Puissance (W)", "tc_power", "ex. 100"), ("Antenne", "tc_ant", "ex. dipôle 40 m, Yagi 3 él."),
+                ("QTH", "tc_qth", "ex. Flers (61)"), ("Autre", "tc_extra", "ex. TNX QSO 73 !")]
+        for i, (lab, k, hint) in enumerate(rows, 1):
+            ttk.Label(f, text=lab).grid(row=i, column=0, sticky="w", pady=2)
+            ttk.Entry(f, textvariable=v[k], width=30).grid(row=i, column=1, sticky="w", padx=6, pady=2)
+            ttk.Label(f, text=hint, foreground="#777").grid(row=i, column=2, sticky="w")
+        cf = ttk.Frame(f)
+        cf.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        for k, lab in (("tc_call", "Indicatif"), ("tc_loc", "Locator"), ("tc_freq", "Fréquence (CAT)"),
+                       ("tc_date", clocktz.label(tr("Date et heure")))):
+            ttk.Checkbutton(cf, text=lab, variable=b[k]).pack(side="left", padx=(0, 10))
+        pf = ttk.Frame(f)
+        pf.grid(row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(pf, text="Position").pack(side="left")
+        ttk.Combobox(pf, textvariable=v_pos, values=list(pos_names.values()), width=8, state="readonly").pack(
+            side="left", padx=6)
+        ttk.Label(pf, text="Taille du texte").pack(side="left", padx=(10, 0))
+        ttk.Combobox(pf, textvariable=v_size, values=list(size_names.values()), width=9, state="readonly").pack(
+            side="left", padx=6)
+        # 2.50 (Keith Woodley) : heure du bandeau en UTC, en heure locale avec son décalage, ou date seule
+        time_names = {"auto": tr("Comme l'horloge"), "utc": "UTC",
+                      "local": tr("Heure locale") + f" ({trafic.utc_offset()})", "date": tr("Date seule")}
+        v_time = tk.StringVar(value=time_names.get(c.get("tc_time", "auto"), time_names["auto"]))
+        ttk.Label(pf, text="Heure").pack(side="left", padx=(10, 0))
+        cbt = ttk.Combobox(pf, textvariable=v_time, values=list(time_names.values()), width=18, state="readonly")
+        cbt.pack(side="left", padx=6)
+        # format de la date : 2.14, un seul réglage dans Réglages → Station (bandeau et carte QSL)
+        # --- police et couleurs
+        fams = list(trafic.fonts()) or ["Arial"]
+        v_font = tk.StringVar(value=c["tc_font"] if c["tc_font"] in fams else
+                              ("Arial" if "Arial" in fams else fams[0]))
+        sb = {k: tk.BooleanVar(value=bool(c[k])) for k in ("tc_bold", "tc_italic", "tc_frame")}
+        col = {k: tk.StringVar(value=c[k]) for k in ("tc_color", "tc_stroke", "tc_bg", "tc_callcolor")}
+        v_alpha = tk.IntVar(value=int(c["tc_alpha"]))
+        sf = ttk.LabelFrame(f, text="Police et couleurs", padding=8)
+        sf.grid(row=9, column=0, columnspan=3, sticky="we", pady=(8, 0))
+        r1 = ttk.Frame(sf)
+        r1.pack(fill="x")
+        ttk.Label(r1, text="Police").pack(side="left")
+        ttk.Combobox(r1, textvariable=v_font, values=fams, width=26, state="readonly").pack(side="left", padx=6)
+        ttk.Checkbutton(r1, text="Gras", variable=sb["tc_bold"]).pack(side="left", padx=(6, 0))
+        ttk.Checkbutton(r1, text="Italique", variable=sb["tc_italic"]).pack(side="left", padx=(6, 0))
+        r2 = ttk.Frame(sf)
+        r2.pack(fill="x", pady=(6, 0))
+
+        def swatch(parent, key, label, can_none=False):
+            fr = ttk.Frame(parent)
+            fr.pack(side="left", padx=(0, 12))
+            ttk.Label(fr, text=label).pack(side="left")
+            btn = tk.Button(fr, width=3, relief="solid", bd=1)
+            btn._no_theme = True
+            btn.pack(side="left", padx=4)
+
+            def paint(*_):
+                vv = col[key].get()
+                btn.configure(bg=vv or "#d9d9d9", activebackground=vv or "#d9d9d9",
+                              text="" if vv else "—")
+
+            def pick():
+                from tkinter import colorchooser
+                rgb, hx = colorchooser.askcolor(color=col[key].get() or "#ffffff", parent=w)
+                if hx:
+                    col[key].set(hx)
+            btn.configure(command=pick)
+            if can_none:
+                ttk.Button(fr, text="✕", width=2, command=lambda: col[key].set("")).pack(side="left")
+            col[key].trace_add("write", paint)
+            paint()
+
+        swatch(r2, "tc_color", tr("Texte"))
+        swatch(r2, "tc_callcolor", tr("Indicatif"), True)
+        swatch(r2, "tc_stroke", tr("Contour"), True)
+        swatch(r2, "tc_bg", tr("Fond"))
+        r3 = ttk.Frame(sf)
+        r3.pack(fill="x", pady=(6, 0))
+        ttk.Label(r3, text="Opacité du fond").pack(side="left")
+        lb_a = ttk.Label(r3, width=5)
+        ttk.Scale(r3, from_=0, to=100, variable=v_alpha, length=160,
+                  command=lambda x: (v_alpha.set(round(float(x) / 5) * 5))).pack(side="left", padx=6)
+        lb_a.pack(side="left")
+        v_alpha.trace_add("write", lambda *a: lb_a.configure(text=f"{v_alpha.get()} %"))
+        lb_a.configure(text=f"{v_alpha.get()} %")
+        ttk.Checkbutton(r3, text="Filet de couleur au bord du bandeau", variable=sb["tc_frame"]).pack(
+            side="left", padx=(12, 0))
+        presets = {tr("Modèles…"): None,
+                   tr("Classique (blanc sur noir)"): ("#ffffff", "", "#000000", "#000000", 60, False),
+                   tr("Jaune et rouge"): ("#ffff00", "#ff4040", "#000000", "#002060", 70, True),
+                   tr("Vert radio"): ("#7CFC00", "#ffffff", "#000000", "#003000", 75, True),
+                   tr("Noir sur blanc"): ("#000000", "#c00000", "", "#ffffff", 80, False),
+                   tr("Sans fond (contour seul)"): ("#ffffff", "#ffd700", "#000000", "#000000", 0, False)}
+        v_pre = tk.StringVar(value=tr("Modèles…"))
+
+        def apply_preset(*_):
+            p = presets.get(v_pre.get())
+            if p:
+                for k, x in zip(("tc_color", "tc_callcolor", "tc_stroke", "tc_bg"), p[:4]):
+                    col[k].set(x)
+                v_alpha.set(p[4])
+                sb["tc_frame"].set(p[5])
+                v_pre.set(tr("Modèles…"))
+        cb_pre = ttk.Combobox(r1, textvariable=v_pre, values=list(presets), width=22, state="readonly")
+        cb_pre.pack(side="right", padx=(12, 0))
+        cb_pre.bind("<<ComboboxSelected>>", apply_preset)
+        cv = tk.Label(f, bg="black")
+        cv._no_theme = True
+        cv.grid(row=10, column=0, columnspan=3, pady=(10, 0))
+
+        def store():
+            for k, var in v.items():
+                self.conf[k] = var.get().strip()
+            for k, var in b.items():
+                self.conf[k] = bool(var.get())
+            self.conf["tc_pos"] = next(k for k, n in pos_names.items() if n == v_pos.get())
+            self.conf["tc_size"] = next(k for k, n in size_names.items() if n == v_size.get())
+            self.conf["tc_time"] = next((k for k, n in time_names.items() if n == v_time.get()), "auto")
+            self.conf["tc_font"] = v_font.get()
+            for k, var in sb.items():
+                self.conf[k] = bool(var.get())
+            for k, var in col.items():
+                self.conf[k] = var.get()
+            self.conf["tc_alpha"] = int(v_alpha.get())
+            self.save_conf()
+
+        def preview(*_):
+            store()
+            base = self.src_img.convert("RGB") if self.src_img is not None else \
+                Image.new("RGB", (640, 480), (40, 90, 140))
+            base = base.copy()
+            base.thumbnail((640, 480))
+            on = self.conf.get("tc_on")
+            self.conf["tc_on"] = True
+            try:
+                im = self._tc_apply(base)
+            finally:
+                self.conf["tc_on"] = on
+            im = im.copy()
+            im.thumbnail((480, 360))
+            from PIL import ImageTk
+            self._tc_photo = ImageTk.PhotoImage(im)
+            cv.configure(image=self._tc_photo)
+            self._update_preview()
+
+        for var in list(v.values()) + list(b.values()) + list(sb.values()) + list(col.values()) + [
+                v_pos, v_size, v_font, v_alpha]:
+            var.trace_add("write", lambda *a: self._tc_preview_later(preview))
+        bt = ttk.Frame(f)
+        bt.grid(row=11, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(bt, text="OK", command=lambda: (store(), w.destroy(), self._update_preview())).pack(side="left")
+        preview()
+
+    def _tc_preview_later(self, fn):
+        """Aperçu regroupé (le curseur d'opacité envoie beaucoup d'événements)."""
+        if getattr(self, "_tc_job", None):
+            self.after_cancel(self._tc_job)
+        self._tc_job = self.after(120, lambda: (setattr(self, "_tc_job", None), fn()))
+
+    def _tc_apply(self, base):
+        """0.44.8 : bandeau « Ma station » (Mes conditions de trafic d'HFImage) sur l'image émise."""
+        if base is None or not self.conf.get("tc_on"):
+            return base
+        f = getattr(self, "rig_freq", None)
+        freq = ("%.3f MHz" % (f / 1e6)).replace(".", ",") if f else ""
+        model = getattr(self.rig, "model", "") if getattr(self, "rig", None) is not None else ""
+        items = trafic.parts(self.conf, self.callsign(), self.my_loc(), model or "", freq)
+        style = {k: self.conf[k] for k in ("tc_font", "tc_bold", "tc_italic", "tc_color", "tc_stroke", "tc_bg",
+                                           "tc_alpha", "tc_callcolor", "tc_frame") if k in self.conf}
+        return trafic.overlay(base, items, self.conf.get("tc_pos", "bas"), self.conf.get("tc_size", "normale"),
+                              style, self.callsign())
+
+    def _tc_key(self):
+        """Ce qui change le bandeau (clé du cache de l'image émise ; l'heure y est : refaite avant d'émettre)."""
+        if not self.conf.get("tc_on"):
+            return None
+        f = getattr(self, "rig_freq", None)
+        model = getattr(self.rig, "model", "") if getattr(self, "rig", None) is not None else ""
+        return (tuple(trafic.parts(self.conf, self.callsign(), self.my_loc(), model or "", str(f or ""))),
+                tuple(sorted((k, str(v)) for k, v in self.conf.items() if k.startswith("tc_"))))
+
     def tx_base(self, limit=None):
         """Image émise sans les bulles : image + incrustations + texte inclus (réduite à la taille d'envoi)."""
         if self.src_img is None:
@@ -3480,7 +3695,7 @@ class App(ctk.CTk):
         if limit and w:
             w = min(w, limit)
         txt = self.inc_text() if self.v_txtinc.get() else None
-        key = ("base", id(self.src_img), w, self.deco.key() if self.deco.shown() else "", txt)
+        key = ("base", id(self.src_img), w, self.deco.key() if self.deco.shown() else "", txt, self._tc_key())
         c = self._prep_cache.get("base")
         if c and c[0] == key:
             return c[1]
@@ -3493,6 +3708,7 @@ class App(ctk.CTk):
         img = img.convert("RGB")
         if txt is not None:
             img = self._overlay(img)
+        img = self._tc_apply(img)                 # 0.44.8 : bandeau « Ma station »
         self._prep_cache["base"] = (key, img)
         return img
 
@@ -3502,7 +3718,7 @@ class App(ctk.CTk):
         if self.src_img is None:
             raise RuntimeError("choisissez d'abord une image")
         bubs = self.deco.text_bubbles()
-        plain = not self.v_txtinc.get() and not self.deco.shown() and not bubs
+        plain = not self.v_txtinc.get() and not self.deco.shown() and not bubs and not self.conf.get("tc_on")
         if self.v_size.get() == "Originale" and plain:
             ext = os.path.splitext(self.src_path)[1].lower().lstrip(".") or "jpg"
             return self.src_bytes, ("jpg" if ext == "jpeg" else ext), self.src_img
@@ -4678,6 +4894,29 @@ class App(ctk.CTk):
             if len(r) >= 7:
                 self._show_log_line(r[:6] + [";".join(r[6:])])
 
+    def clear_log(self):
+        """0.44.8 : efface le Log Station (après une copie de sauvegarde dans le dossier TxPix)."""
+        try:
+            with open(LOG_CSV, encoding="utf-8-sig") as f:
+                n = max(0, len(f.readlines()) - 1)
+        except OSError:
+            n = 0
+        if n == 0:
+            self.logst.delete("1.0", "end")
+            return
+        bak = os.path.join(DATA_DIR, "stations_sauvegarde_%s.csv" % time.strftime("%Y-%m-%d_%H%M"))
+        if not messagebox.askyesno("TxPix", tr("Effacer les {0} lignes du Log Station ?").format(n) + "\n\n" +
+                                   tr("Une copie est gardée : {0}").format(os.path.basename(bak)), parent=self):
+            return
+        try:
+            shutil.copy(LOG_CSV, bak)
+            os.remove(LOG_CSV)
+        except OSError as e:
+            messagebox.showerror("TxPix", str(e), parent=self)
+            return
+        self.logst.delete("1.0", "end")
+        self.log(tr("Log Station effacé ({0} lignes) ; copie : {1}").format(n, bak))
+
     def export_log(self):
         if not os.path.exists(LOG_CSV):
             messagebox.showinfo("TxPix", "Le journal des stations est encore vide.")
@@ -5236,6 +5475,7 @@ class App(ctk.CTk):
                       command=lambda: (os.makedirs(WAV_DIR, exist_ok=True), self._open_path(WAV_DIR)))
         m.add_command(label="Sites des stations…", command=self.show_sites)                 # 0.43
         m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
+        m.add_command(label="Ma station (infos sur les images)…", command=self.trafic_dialog)   # 0.44.8
         m.add_command(label="Mesurer la vitesse…", command=self.speed_test)                  # 0.44.3
         m.add_command(label="Soutenir TxPix (don)…", command=lambda: webbrowser.open(DONATE_URL))   # 0.43.3
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
