@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.43.3"
+VERSION = "0.43.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1706,9 +1706,9 @@ class App(ctk.CTk):
             cell = ctk.CTkFrame(g, fg_color=C_CARD2, corner_radius=10)
             cell.grid(row=i // cols, column=i % cols, padx=6, pady=6)
             try:
-                im = Image.open(path)
-                im.draft("RGB", (336, 252))
-                im = im.convert("RGB")
+                with Image.open(path) as src:     # 0.43.4 : fichier refermé (on peut l'effacer sous Windows)
+                    src.draft("RGB", (336, 252))
+                    im = src.convert("RGB")
                 ci = ctk.CTkImage(im, im, size=fit(im, THUMB_W, THUMB_H))
             except Exception:
                 ci = None
@@ -1732,6 +1732,7 @@ class App(ctk.CTk):
         m.add_command(label="Ajouter cette image à mon image TX", command=lambda: self.deco.set_pip(path, add=True))
         m.add_separator()
         m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, RX_DIR))
+        self._grid_menu_delete(m, path, RX_DIR)
         m.tk_popup(ev.x_root, ev.y_root)
 
     def _grid_menu_tx(self, ev, path, folder):
@@ -1739,7 +1740,46 @@ class App(ctk.CTk):
         m.add_command(label="Renvoyer cette image en TX", command=lambda: self.resend_image(path))
         m.add_separator()
         m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, folder))
+        self._grid_menu_delete(m, path, folder)
         m.tk_popup(ev.x_root, ev.y_root)
+
+    # ------------------------------------------------- 0.43.4 : effacer des images des listes
+    def _grid_menu_delete(self, m, path, folder):
+        m.add_separator()
+        m.add_command(label="Supprimer cette image", command=lambda: self.delete_image(path, folder))
+        m.add_command(label="Vider la liste RX…" if folder == RX_DIR else "Vider la liste TX…",
+                      command=lambda: self.delete_all_images(folder))
+
+    def _grid_of(self, folder):
+        return self.grid_rx if folder == RX_DIR else self.grid_tx
+
+    def delete_image(self, path, folder):
+        if not messagebox.askyesno("TxPix", tr("Supprimer {0} ?").format(os.path.basename(path)), parent=self):
+            return
+        try:
+            os.remove(path)
+            self.log(tr("Image supprimée : {0}").format(os.path.basename(path)))
+        except OSError as e:
+            self.log(tr("Impossible de supprimer {0} : {1}").format(os.path.basename(path), e))
+        self._fill_grid(self._grid_of(folder))
+
+    def delete_all_images(self, folder):
+        files = self._list_images(folder)
+        if not files:
+            return
+        q = tr("Supprimer les {0} images reçues ?") if folder == RX_DIR else tr("Supprimer les {0} images émises ?")
+        if not messagebox.askyesno("TxPix", q.format(len(files)) + "\n\n" + tr("Cette action est définitive."),
+                                   icon="warning", parent=self):
+            return
+        bad = 0
+        for p in files:
+            try:
+                os.remove(p)
+            except OSError:
+                bad += 1
+        self.log(tr("{0} image(s) supprimée(s)").format(len(files) - bad)
+                 + ((" — " + tr("{0} impossible(s) (fichier ouvert ?)").format(bad)) if bad else ""))
+        self._fill_grid(self._grid_of(folder))
 
     def resend_image(self, path):
         """0.39 : l'image (reçue ou déjà envoyée) devient l'image à émettre, entière et telle quelle

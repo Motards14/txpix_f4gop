@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43.4 — supprimer des images
+- Clic droit sur une image des « 30 dernières RX » ou « 30 dernières TX » : « Supprimer cette
+  image » et « Vider la liste RX… / TX… » (toutes les images de ce dossier). Une question est
+  posée avant ; l'effacement est définitif. Les images déjà en ligne ne sont pas touchées.
+
 ## Version 0.43.3 — soutenir TxPix
 - Roue crantée ⚙ → « Soutenir TxPix (don)… » : ouvre la page PayPal de F4GOP (comme HFImage).
   TxPix reste gratuit.
