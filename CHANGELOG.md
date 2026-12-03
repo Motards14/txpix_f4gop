@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.11 — dossier de TxPix rangé
+- Les GIF de la carte (« Coller en TX ») vont dans le dossier « Cartes Rx OK », et les copies faites
+  par « Effacer le log » dans « Sauvegardes du log ». Ceux déjà à la racine du dossier TxPix y sont
+  rangés au lancement (le journal l'indique).
+
 ## Version 0.44.10 — Sites des stations, carte plus légère
 - Sites des stations : un clic sur une vignette affiche l'image en grand (la fenêtre restait vide :
   elle cherchait la visionneuse d'HFImage). Clic droit → « Ouvrir la page de la station » ouvre sa

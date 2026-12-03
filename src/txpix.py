@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.10"
+VERSION = "0.44.11"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -91,13 +91,15 @@ THUMB_W, THUMB_H = 168, 126
 HOME = os.path.expanduser("~")
 CONF_PATH = os.path.join(HOME, ".txpix.json")
 HFIMAGE_CONF = os.path.join(HOME, ".hfimage.json")
-DATA_DIR = RX_DIR = TX_DIR = WAV_DIR = LOG_CSV = ""
+DATA_DIR = RX_DIR = TX_DIR = WAV_DIR = LOG_CSV = MAP_DIR = BAK_DIR = ""
 
 
 def set_data_dir(d):
     """0.33 : dossier de travail (Documents\\TxPix par défaut, ou au choix)."""
-    global DATA_DIR, RX_DIR, TX_DIR, WAV_DIR, LOG_CSV
+    global DATA_DIR, RX_DIR, TX_DIR, WAV_DIR, LOG_CSV, MAP_DIR, BAK_DIR
     DATA_DIR = d
+    MAP_DIR = os.path.join(d, "Cartes Rx OK")            # 0.44.11 : GIF de la carte (« Coller en TX »)
+    BAK_DIR = os.path.join(d, "Sauvegardes du log")      # 0.44.11 : copies faites par « Effacer le log »
     RX_DIR = os.path.join(d, "Images reçues")
     TX_DIR = os.path.join(d, "Images envoyées")
     WAV_DIR = os.path.join(d, "WAV")
@@ -944,6 +946,7 @@ class App(ctk.CTk):
         if dmsg:
             self.log(dmsg)
         self.after_idle(lambda: setattr(self, "_ready_s", _time.time() - _T0))     # 0.44.3
+        self.after(1500, self._tidy_root)                                          # 0.44.11
         self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
@@ -2862,6 +2865,37 @@ class App(ctk.CTk):
     @staticmethod
     def data_dir():
         return DATA_DIR
+
+    @staticmethod
+    def map_dir():
+        """0.44.11 : dossier des GIF de la carte des Rx OK."""
+        return MAP_DIR
+
+    def _tidy_root(self):
+        """0.44.11 : range dans leurs dossiers les cartes et les sauvegardes du log laissées à la racine."""
+        moved = {}
+        try:
+            names = os.listdir(DATA_DIR)
+        except OSError:
+            return
+        for n in names:
+            if n.startswith("carte_rxok_") and n.endswith(".gif"):
+                dest = MAP_DIR
+            elif n.startswith("stations_sauvegarde_") and n.endswith(".csv"):
+                dest = BAK_DIR
+            else:
+                continue
+            try:
+                os.makedirs(dest, exist_ok=True)
+                if not os.path.exists(os.path.join(dest, n)):
+                    shutil.move(os.path.join(DATA_DIR, n), os.path.join(dest, n))
+                    moved[dest] = moved.get(dest, 0) + 1
+            except OSError:
+                pass
+        if moved.get(MAP_DIR):
+            self.log(tr("{0} carte(s) rangée(s) dans « Cartes Rx OK »").format(moved[MAP_DIR]))
+        if moved.get(BAK_DIR):
+            self.log(tr("{0} sauvegarde(s) du log rangée(s) dans « Sauvegardes du log »").format(moved[BAK_DIR]))
 
     def change_data_dir(self):
         """Réglages → Changer… : les fichiers sont recopiés dans le nouveau dossier, puis TxPix se relance."""
@@ -4914,11 +4948,12 @@ class App(ctk.CTk):
         if n == 0:
             self.logst.delete("1.0", "end")
             return
-        bak = os.path.join(DATA_DIR, "stations_sauvegarde_%s.csv" % time.strftime("%Y-%m-%d_%H%M"))
+        bak = os.path.join(BAK_DIR, "stations_sauvegarde_%s.csv" % time.strftime("%Y-%m-%d_%H%M"))
         if not messagebox.askyesno("TxPix", tr("Effacer les {0} lignes du Log Station ?").format(n) + "\n\n" +
                                    tr("Une copie est gardée : {0}").format(os.path.basename(bak)), parent=self):
             return
         try:
+            os.makedirs(BAK_DIR, exist_ok=True)
             shutil.copy(LOG_CSV, bak)
             os.remove(LOG_CSV)
         except OSError as e:

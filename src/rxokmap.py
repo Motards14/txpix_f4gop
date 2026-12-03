@@ -517,7 +517,7 @@ class RxOkMap(ctk.CTkToplevel):
         dur = [int(dt * 1000)] * len(pf)
         dur[-1] = 3000                                    # dernière image : 3 s, puis on recommence
         if path is None:
-            d = self.app.data_dir() if hasattr(self.app, "data_dir") else os.path.expanduser("~")
+            d = self.app.map_dir() if hasattr(self.app, "map_dir") else os.path.expanduser("~")   # 0.44.11
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, "carte_rxok_%s.gif" % time.strftime("%Y%m%d_%H%M%S"))
         pf[0].save(path, save_all=True, append_images=pf[1:], duration=dur, loop=0, optimize=True,
