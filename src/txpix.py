@@ -66,7 +66,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.43.1"
+VERSION = "0.43.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -848,6 +848,12 @@ class App(ctk.CTk):
         self.rec_path = None
         self.rec_lock = threading.Lock()
         self.rx_hold = 0.0                # poste encore muet juste après l'émission
+        # 0.43.2 : ligne « En écoute depuis… » (on voit que la réception vit)
+        self._listen_t = time.time()      # début d'écoute (lancement, ou fin de la dernière émission)
+        self._meta_t = 0.0                # heure de la dernière annonce / du dernier message affiché
+        self._last_img = None             # (indicatif, heure) de la dernière image reçue
+        self._sig_t = 0.0                 # dernière énergie vue sur la fréquence centrale
+        self._listen_txt = None
         self.wf_rows = 0
         self.wf_dirty = False
         self.rx_peak = 0.0
@@ -1450,6 +1456,30 @@ class App(ctk.CTk):
         else:
             self._cfg(self.lb_sigf, text="—")
 
+    def _listen_line(self, now):
+        """0.43.2 : après une émission, ou 2 min après la dernière annonce : « En écoute depuis 09:30 ·
+        1 min 35 · dernière : M7WUV 09:28 » (l'heure avance : on voit que TxPix écoute)."""
+        if self.in_stream is None or self.tx_busy or self.rx_pause:
+            return
+        if not (self._listen_t > self._meta_t or now - self._meta_t > 120):
+            return
+        el = int(now - self._listen_t)
+        dur = ("%d s" % el) if el < 60 else ("%d min %02d" % (el // 60, el % 60)) if el < 3600 else \
+            ("%d h %02d" % (el // 3600, (el % 3600) // 60))
+        txt = "%s %s · %s" % (tr("En écoute depuis"), time.strftime("%H:%M", time.localtime(self._listen_t)), dur)
+        if self._last_img:
+            txt += " · %s %s %s" % (tr("dernière :"), self._last_img[0],
+                                    time.strftime("%H:%M", time.localtime(self._last_img[1])))
+        if txt != self._listen_txt:
+            self._listen_txt = txt
+            self.lb_rxmeta.configure(text=txt)
+
+    def _rx_meta(self, text):
+        """Annonce / message affiché sous les voyants (la ligne d'écoute s'efface 2 min)."""
+        self._meta_t = time.time()
+        self._listen_txt = None
+        self.lb_rxmeta.configure(text=text)
+
     def _update_status(self):
         self._update_freq()
         now = time.time()
@@ -1457,13 +1487,17 @@ class App(ctk.CTk):
         wf = self.rx_wf
         if wf is not None and self.in_stream is not None:
             lvl = wf.snr(float(self.v_fc.get()), 0.6)
-            if lvl is not None and lvl > -8:
-                self.flash("signal", C_OK, 0.6)
+            if lvl is not None and lvl > -10:
+                self._sig_t = now                 # 0.43.2 : le voyant clignote tant qu'il y a du son
         if self.rx_demod is not None and now - self.rx_demod.last_sync < 3:
             self.flash("sync", C_OK, 0.3)
         for key, dot in self.led.items():
             color, until = self.led_until.get(key, (None, 0))
-            self._cfg(dot, fg_color=color if color and now < until else C_OFF)
+            on = bool(color and now < until)
+            if key == "signal" and not on and now - self._sig_t < 0.8 and not self.tx_busy:
+                color, on = C_OK, int(now * 3) % 2 == 0
+            self._cfg(dot, fg_color=color if on else C_OFF)
+        self._listen_line(now)
         # barres (0.23 : redessinées seulement si la valeur change)
         pb, val = self.bar["lvl"]
         if self.in_stream is not None and self.rx_dbfs is not None:
@@ -3675,10 +3709,14 @@ class App(ctk.CTk):
         prog = lambda fr: (self.ui(self.tx_bar.set, fr),
                            self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr)))
         keep = int(self.conf["hyb"].get("keep", 10) or 0)
+        t0 = time.time()
         hybrid.upload(cfg, name, data, progress=prog, keep=keep, call=call)
+        t1 = time.time()
         self.ui(self.set_status, "Vérification du lien public…")
         url, base = hybrid.verify_public(cfg, name, data)
         self.ui(self.log, "Hybride : image en ligne et vérifiée : %s" % url)
+        self.ui(self.log, tr("Votre image déposée en {0} s, lien vérifié en {1} s").format(
+            ("%.1f" % (t1 - t0)).replace(".", ","), ("%.1f" % (time.time() - t1)).replace(".", ",")))
         self.last_upload = (base, len(data), zlib.crc32(data), stamp, ext)
         self.sent[zlib.crc32(data)] = name
         self.last_sent_crc = zlib.crc32(data)        # 0.43 : carte « Dernière image »
@@ -3793,6 +3831,7 @@ class App(ctk.CTk):
             self.tx_mon = None
             self.rx_hold = time.time() + 0.6      # le poste repasse en réception (AGC, relais)
             self.rx_pause = False
+            self._listen_t = time.time()          # 0.43.2
             if err:
                 self.ui(self.log, "ATTENTION : retour en réception impossible (%s) - vérifiez le poste !" % err)
             self._data_auto_off(rig, data_back)   # retour en LSB / USB (phonie)
@@ -3984,7 +4023,7 @@ class App(ctk.CTk):
         self.msgbox.insert("end", ("→ " if mine else "← ") + line)
         self.msgbox.see("end")
         if not mine:
-            self.lb_rxmeta.configure(text="Message de %s : %s" % (call, text[:40]))
+            self._rx_meta("Message de %s : %s" % (call, text[:40]))
             self.set_status("Message de %s : %s" % (call, text))
             self.log_station(call, "texte", snr, text)
             self._translate_msg(text)
@@ -4462,7 +4501,7 @@ class App(ctk.CTk):
             return
         self.seen[key] = time.time()
         self.ui(self.lb_from.configure, text=call)
-        self.ui(self.lb_rxmeta.configure, text="Annonce de %s  ·  %s  ·  %s" % (
+        self.ui(self._rx_meta, "Annonce de %s  ·  %s  ·  %s" % (
             call, snr_txt, time.strftime("%H:%M:%S")))
         self.ui(self.set_status, "Annonce de %s : téléchargement de %s…" % (call, fmt_size(ann["size"])))
         threading.Thread(target=self._fetch, args=(ann, local), daemon=True).start()
@@ -4527,7 +4566,11 @@ class App(ctk.CTk):
                 self.ui(self.set_status, "Téléchargement de l'image de %s…" % ann["callsign"])
                 self.ui(self.flash, "dl", C_WARN, None)
                 self.ui(self.cell[("rx", "xfer")].configure, text="0 %")
+                t0 = time.time()
                 data = self._download(ann["url"], ann["size"], ann["crc"])
+                self.ui(self.log, (tr("Image de {0} téléchargée en {1} s ({2})")
+                                   .format(ann["callsign"] or "?", ("%.1f" % (time.time() - t0)).replace(".", ","),
+                                           fmt_size(len(data)))))
             ann["sim"] = local is not None
             path = os.path.join(RX_DIR, ann["name"])
             if ann.get("snr") is not None:
@@ -4546,6 +4589,7 @@ class App(ctk.CTk):
 
     def _received(self, ann, path):
         self.flash("image", C_OK, 15)
+        self._last_img = (ann["callsign"] or "?", time.time())       # 0.43.2
         self._show_file(path)
         self.tabs.set("RX")
         call = ann["callsign"] or "?"

@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.43.2 — on voit que TxPix écoute
+- Après une émission, ou 2 min après la dernière annonce, la ligne sous les voyants indique
+  « En écoute depuis 09:30 · 1 min 35 · dernière : M7WUV 09:28 » (le compteur avance) : la
+  dernière image reste affichée, mais on voit que la réception continue.
+- Le voyant « Signal » clignote tant qu'il y a du son sur la fréquence centrale.
+- Journal : durée du téléchargement de chaque image reçue, et durée du dépôt et de la
+  vérification de votre image avant l'émission.
+
 ## Version 0.43.1 — poste partagé avec HFImage, sites TxPix seulement
 - **Poste partagé avec HFImage** : si le port COM du poste est déjà ouvert par HFImage et
   qu'HFImage partage le poste (Réglages → Poste → « Partager le poste », port 4532), TxPix passe
