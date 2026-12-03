@@ -72,7 +72,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.4"
+VERSION = "0.44.5"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -789,6 +789,10 @@ class EditBridge:
 
 
 
+class _SkipDecode(Exception):
+    """0.44.5 : décodage sauté (mesure de la vitesse, décodeur en pause)."""
+
+
 def _timed(label):
     """0.44.3 : note le temps d'ouverture d'une fenêtre (« Mesurer la vitesse »)."""
     def deco(f):
@@ -882,6 +886,8 @@ class App(ctk.CTk):
         self.rec_lock = threading.Lock()
         self.rx_hold = 0.0                # poste encore muet juste après l'émission
         self.rx_busy, self.rx_chunks = 0.0, 0     # 0.44.3 : temps passé à décoder (Mesurer la vitesse)
+        self.rx_prof = {}                 # 0.44.5 : temps par partie de la réception
+        self.rx_dec_pause = False         # 0.44.5 : décodeur en pause (2e moitié de la mesure)
         self._open_ms = {}                # 0.44.3 : temps de construction des fenêtres (Mesurer la vitesse)
         # 0.43.2 : ligne « En écoute depuis… » (on voit que la réception vit)
         self._listen_t = time.time()      # début d'écoute (lancement, ou fin de la dernière émission)
@@ -4740,13 +4746,18 @@ class App(ctk.CTk):
             rms = float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) + 1e-9
             self.rx_dbfs = 20 * np.log10(rms) if self.rx_dbfs is None else \
                 0.7 * self.rx_dbfs + 0.3 * 20 * np.log10(rms)
+            t1 = time.perf_counter()
             a = dec.process(x.astype(np.float64))
+            t2 = time.perf_counter()
+            self.rx_prof["décimation 48→12 kHz"] = self.rx_prof.get("décimation 48→12 kHz", 0.0) + t2 - t1
             self.rx_hist.append(a.astype(np.float32))
             if self.rec_wav is not None:
                 with self.rec_lock:
                     if self.rec_wav is not None:
                         self.rec_wav.writeframes(np.clip(a * 32767, -32767, 32767).astype("<i2").tobytes())
+            t1 = time.perf_counter()
             rows = wf.rows(a)
+            self.rx_prof["cascade (calcul)"] = self.rx_prof.get("cascade (calcul)", 0.0) + time.perf_counter() - t1
             if rows is not None:
                 self.q.put(("wf", rows))
             self.rx_wf = wf
@@ -4756,10 +4767,17 @@ class App(ctk.CTk):
                     qf = qrmfilter.QrmFilter(fc)
                 elif not on:
                     qf = None
+                if self.rx_dec_pause:             # 0.44.5 : « Mesurer la vitesse », 2e moitié
+                    raise _SkipDecode
+                t1 = time.perf_counter()
                 y = qf.process(a) if qf is not None else a
+                t2 = time.perf_counter()
+                self.rx_prof["coupe-QRM"] = self.rx_prof.get("coupe-QRM", 0.0) + t2 - t1
                 if len(y):                        # 0.42 : jamais de morceau vide au décodeur
                     for fr in demod.feed(y):
                         self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
+            except _SkipDecode:
+                pass
             except Exception as e:
                 self.q.put(("log", "ERREUR décodage : %s" % e))
             self.rx_busy += time.perf_counter() - t_busy   # 0.44.3 : pour « Mesurer la vitesse »
@@ -4975,17 +4993,31 @@ class App(ctk.CTk):
         for n in self.SPEED_FUNCS:
             wrap(n)
         lags = []
+        lags2 = []
+        import modem as _m
+        prof0 = dict(self.rx_prof)
+        mprof0 = dict(_m.PROF)
         st = self._speed = dict(t0=time.time(), cpu=time.process_time(), busy=self.rx_busy, chunks=self.rx_chunks,
-                                last=None)
+                                last=None, half=None)
 
         def tick():
             if self._speed is None:
                 return
             now = time.perf_counter()
-            if st["last"] is not None:
-                lags.append(max(0.0, now - st["last"] - 0.05))
-            st["last"] = now
             el = time.time() - st["t0"]
+            if st["last"] is not None:
+                (lags2 if st["half"] else lags).append(max(0.0, now - st["last"] - 0.05))
+            st["last"] = now
+            if st["half"] is None and el >= self.SPEED_S / 2:
+                # 0.44.5 : 2e moitié : décodeur en pause (l'écoute et la cascade continuent)
+                st["half"] = dict(cpu=time.process_time(), t=time.time(), busy=self.rx_busy,
+                                  prof={k: self.rx_prof.get(k, 0.0) - prof0.get(k, 0.0) for k in self.rx_prof},
+                                  mprof={k: _m.PROF[k] - mprof0.get(k, 0) for k in _m.PROF})
+                self.rx_dec_pause = True
+                try:
+                    lb.configure(text=tr("2e moitié : décodeur en pause (la réception reprend juste après)."))
+                except tk.TclError:
+                    pass
             try:
                 pb.set(min(1.0, el / self.SPEED_S))
             except tk.TclError:
@@ -4996,13 +5028,20 @@ class App(ctk.CTk):
                 finish()
 
         def finish():
+            self.rx_dec_pause = False
             dur = time.time() - st["t0"]
             cpu = time.process_time() - st["cpu"]
             for n in self.SPEED_FUNCS:
                 self.__dict__.pop(n, None)          # retour aux fonctions normales
             self._speed = None
-            rep = self._speed_report(dur, cpu, lags, cost, calls, self.rx_busy - st["busy"],
-                                     self.rx_chunks - st["chunks"])
+            h = st["half"]
+            d1 = h["t"] - st["t0"]
+            d2 = time.time() - h["t"]
+            halves = dict(d1=d1, d2=d2, cpu1=h["cpu"] - st["cpu"], cpu2=time.process_time() - h["cpu"],
+                          busy1=h["busy"] - st["busy"], busy2=self.rx_busy - h["busy"], lags1=lags, lags2=lags2,
+                          prof=h["prof"], mprof=h["mprof"])
+            rep = self._speed_report(dur, cpu, lags + lags2, cost, calls, self.rx_busy - st["busy"],
+                                     self.rx_chunks - st["chunks"], halves)
             self.log(tr("Mesure de la vitesse terminée"))
             try:
                 box.insert("1.0", rep)
@@ -5013,7 +5052,7 @@ class App(ctk.CTk):
                 pass
         self.after(50, tick)
 
-    def _speed_report(self, dur, cpu, lags, cost, calls, busy, chunks):
+    def _speed_report(self, dur, cpu, lags, cost, calls, busy, chunks, halves=None):
         import platform
         L = []
         L.append("TxPix F4GOP %s — %s" % (VERSION, time.strftime("%Y-%m-%d %H:%M")))
@@ -5038,6 +5077,28 @@ class App(ctk.CTk):
             a = np.array(lags) * 1000
             L.append("  Retard des clics / de l'affichage : moyen %.0f ms, 95 %% %.0f ms, pire %.0f ms" % (
                 a.mean(), np.percentile(a, 95), a.max()))
+        if halves:
+            def lag_txt(v):
+                if not v:
+                    return "?"
+                a = np.array(v) * 1000
+                return "moyen %.0f ms, 95 %% %.0f ms, pire %.0f ms" % (a.mean(), np.percentile(a, 95), a.max())
+            L.append("")
+            L.append("  1re moitié, décodeur en marche (%.0f s) : processeur %.0f %%, décodeur %.0f %%, clics %s" % (
+                halves["d1"], 100 * halves["cpu1"] / halves["d1"], 100 * halves["busy1"] / halves["d1"],
+                lag_txt(halves["lags1"])))
+            L.append("  2e moitié, décodeur en pause (%.0f s) : processeur %.0f %%, réception %.0f %%, clics %s" % (
+                halves["d2"], 100 * halves["cpu2"] / halves["d2"], 100 * halves["busy2"] / halves["d2"],
+                lag_txt(halves["lags2"])))
+            L.append("  Détail de la réception (1re moitié, % du temps) :")
+            for k, v in sorted(halves["prof"].items(), key=lambda kv: -kv[1]):
+                L.append("    %-22s %5.1f %%" % (k, 100 * v / halves["d1"]))
+            mp = halves["mprof"]
+            for k in ("mélange", "recherche", "essais"):
+                L.append("    décodeur : %-11s %5.1f %%" % (k, 100 * mp.get(k, 0) / halves["d1"]))
+            L.append("    décodeur : %d trames essayées, %d bonnes (en %.0f s)" % (mp.get("n_essais", 0),
+                                                                                mp.get("n_trames", 0), halves["d1"]))
+            L.append("")
         L.append("  Affichage (fil principal) :")
         for n in sorted(cost, key=lambda n: -cost[n]):
             L.append("    %-16s %5.1f %%   %4d fois, %6.1f ms chacune" % (n, 100 * cost[n] / dur, calls[n],

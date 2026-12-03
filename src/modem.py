@@ -238,6 +238,11 @@ class _Channel:
         self.flen = frame_symbols(baud) * SPS_RX
 
 
+# TxPix 0.44.5 : temps passé dans chaque partie du décodeur (« Mesurer la vitesse »)
+import time as _time
+PROF = {"mélange": 0.0, "recherche": 0.0, "essais": 0.0, "n_essais": 0, "n_trames": 0}
+
+
 class StreamDemod:
     """Demodulateur en flux : feed(audio 12 kHz) -> liste de trames decodees.
 
@@ -254,7 +259,9 @@ class StreamDemod:
             return []
         found = []
         for off, ch in self.chans:
+            t = _time.perf_counter()
             ch.buf = np.concatenate([ch.buf, ch.dc.process(np.asarray(audio, float))])
+            PROF["mélange"] += _time.perf_counter() - t
             found += self._search(ch, off)
         found.sort(key=lambda r: r["time"])
         out = []
@@ -272,6 +279,7 @@ class StreamDemod:
         return self.feed(np.zeros(n))
 
     def _search(self, ch, off):
+        t_search = _time.perf_counter()
         sps, flen = SPS_RX, ch.flen
         span = NSYNC * sps
         buf = ch.buf
@@ -299,15 +307,19 @@ class StreamDemod:
         cand = np.where(locmax & (corr > self.threshold))[0]
         cand = cand[np.argsort(-corr[cand])][: 4 * (L // flen + 1)]
         results, taken = [], []
+        t_try = _time.perf_counter()
+        PROF["recherche"] += t_try - t_search
         for c in cand:
             n0 = lo + c
             if any(abs(n0 - p) < flen - 8 * sps for p in taken):
                 continue
+            PROF["n_essais"] += 1
             phi = _afc_phase(d[n0:n0 + flen])
             soft = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi)
             payload = _decode_soft(soft, self.baud)
             if payload is None:
                 continue
+            PROF["n_trames"] += 1
             taken.append(n0)
             results.append({
                 "payload": payload,
@@ -315,6 +327,7 @@ class StreamDemod:
                 "freq_offset": off + phi * self.baud / (2 * np.pi),
                 "corr": float(corr[c]),
             })
+        PROF["essais"] += _time.perf_counter() - t_try
         ch.searched = last_start + 1
         # on garde une trame + marge pour la recherche suivante
         keep = flen + span + 4 * sps

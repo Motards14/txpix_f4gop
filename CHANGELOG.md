@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.5 — mesure détaillée de la réception
+- « Mesurer la vitesse » en deux moitiés : 10 s avec le décodeur, puis 10 s décodeur en pause
+  (l'écoute et la cascade continuent ; le décodage reprend juste après), pour voir ce que le
+  décodeur coûte à l'affichage.
+- Détail de la réception : décimation, cascade, coupe-QRM, et dans le décodeur : mélange, recherche
+  des trames, essais de décodage (nombre de trames essayées et bonnes).
+
 ## Version 0.44.4 — plus réactif sur les PC à beaucoup de cœurs
 - NumPy calcule sur un seul fil : sur un PC à 12 cœurs, chaque petit paquet de son était réparti
   sur tous les cœurs, ce qui coûtait plus que le calcul et faisait attendre l'affichage.
