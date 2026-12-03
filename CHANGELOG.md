@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.13 — S-mètre juste à travers HFImage
+- TS-890S / TS-990S lus par Hamlib (poste partagé avec HFImage, ou « Partager le poste ») : TxPix
+  demande la valeur brute du poste (RAWSTR, 0-70) et la convertit avec la table du poste, comme en
+  Kenwood direct. Le STRENGTH de Hamlib comptait environ 15 dB de trop (S5 au lieu de S2).
+  Autres postes : inchangé. Nouveau test automatique.
+
 ## Version 0.44.12.1 — correction
 - Réglages → Poste radio : le cadre « S-mètre » (Correction du S-mètre) n'apparaissait pas : un
   ancien réglage cachait tout ce qui contenait le mot « S-mètre » dans cette fenêtre.

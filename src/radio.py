@@ -869,7 +869,22 @@ class RigctlRig(RigBase):
     has_smeter = True
 
     def smeter(self):
-        """« l STRENGTH » : dB par rapport à S9, calibré par Hamlib pour chaque poste."""
+        """« l STRENGTH » : dB par rapport à S9, calibré par Hamlib pour chaque poste.
+        TxPix 0.44.13 : TS-890S / TS-990S (poste réglé dans TxPix) : « l RAWSTR » (valeur brute du SM,
+        0-70) convertie avec la table du poste ; le STRENGTH de Hamlib comptait ~15 dB de trop (F4GOP)."""
+        mod = rig_entry(str((getattr(self, "cfg", None) or {}).get("rig", ""))).get("model")
+        if mod in ("TS-890S", "TS-990S") and getattr(self, "_raw_ok", True):
+            try:
+                r = self.cmd("l RAWSTR")
+                raw = int(round(float(r[0].replace(",", "."))))
+                if 0 <= raw <= 70:
+                    db = kenwood_db(raw, mod)
+                    self.sm_info = "%s (Hamlib), valeur brute %04d -> %+d dB (table %s)" % (
+                        self.model or "Hamlib", raw, db, mod)
+                    return db
+                self._raw_ok = False
+            except (RuntimeError, ValueError, IndexError):
+                self._raw_ok = False
         try:
             r = self.cmd("l STRENGTH")
         except RuntimeError:
