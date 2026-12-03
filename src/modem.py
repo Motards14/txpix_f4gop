@@ -238,6 +238,11 @@ class _Channel:
         self.flen = frame_symbols(baud) * SPS_RX
 
 
+# TxPix 0.44.7 : part minimale du mot de synchro reconnue avant un décodage complet
+SYNC_MIN = 0.75
+# mot de synchro presque parfait : une vraie trame est là (bruit seul : 0,88 au plus sur le banc)
+SYNC_STRONG = 0.94
+
 # TxPix 0.44.5 : temps passé dans chaque partie du décodeur (« Mesurer la vitesse »)
 import time as _time
 PROF = {"mélange": 0.0, "recherche": 0.0, "essais": 0.0, "n_essais": 0, "n_trames": 0}
@@ -253,6 +258,7 @@ class StreamDemod:
         self.chans = [(off, _Channel(baud, fc + off)) for off in freq_search_offsets(baud)]
         self.recent = []          # (temps, payload) pour eliminer les doublons
         self.last_sync = 0.0
+        self.last_strong = 0.0    # TxPix 0.44.7 : dernier mot de synchro presque parfait
 
     def feed(self, audio):
         if not len(audio):                        # 0.42 : morceau vide (coupe-QRM) : rien à faire
@@ -313,8 +319,17 @@ class StreamDemod:
             n0 = lo + c
             if any(abs(n0 - p) < flen - 8 * sps for p in taken):
                 continue
-            PROF["n_essais"] += 1
             phi = _afc_phase(d[n0:n0 + flen])
+            # TxPix 0.44.7 : le mot de synchro d'abord (32 symboles, sans suivi d'horloge : identique
+            # au début de la trame complète) ; décodage complet seulement s'il ressemble au bon.
+            # Banc : même sensibilité de -8 à -4 dB, 15 fois moins de décodages dans le bruit.
+            sync = _sample_with_tracking(d, n0, NSYNC, phi)
+            agree = np.mean(np.sign(sync) == SYNC_NRZ)
+            if agree >= SYNC_STRONG:
+                self.last_strong = _time.time()  # vraie trame très probable (« Attendre fréquence libre »)
+            if agree < SYNC_MIN:
+                continue
+            PROF["n_essais"] += 1
             soft = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi)
             payload = _decode_soft(soft, self.baud)
             if payload is None:

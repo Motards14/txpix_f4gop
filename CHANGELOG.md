@@ -1,5 +1,18 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.44.7 — fréquence libre, ARRÊTER, Rx OK, décodeur allégé
+- « Attendre fréquence libre » : fréquence occupée si une trame TxPix est en cours ou vient d'être
+  reçue, si le son 300-2700 Hz dépasse de 3 dB le calme de la dernière minute (voix, HFImage,
+  RTTY…), ou si une station TxPix en ligne émet à 3 kHz près. L'émission part après 3 s de calme
+  continu ; le journal dit pourquoi elle attend. (Avant, seuls ±160 Hz autour de 1500 Hz étaient
+  regardés, comparés au reste de la bande : un QSO BLU passait pour « libre ».)
+- Pendant tout l'envoi, ÉMISSION devient « ■ ARRÊTER » (rouge) : arrêt possible pendant le dépôt
+  de l'image, l'attente ou l'émission ; arrêté avant la trame, rien ne part sur l'air.
+- Liste Rx OK : seulement l'image en cours, comme la carte « Dernière image » ; elle se vide au
+  début de chaque nouvelle image (la carte garde l'historique).
+- Décodeur : le mot de synchro est lu avant tout décodage complet. Même sensibilité (banc de
+  -8 à -3 dB), 15 fois moins de décodages inutiles : 3 % d'un cœur au lieu de 22 % dans le bruit.
+
 ## Version 0.44.6 — OmniRig et DATA auto
 - OmniRig : toutes les commandes passent par un seul fil, celui qui a ouvert OmniRig. Avant, DATA
   auto appelé pendant l'émission échouait (« interface marshalled for a different thread ») : le

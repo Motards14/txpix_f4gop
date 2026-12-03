@@ -72,7 +72,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.6"
+VERSION = "0.44.7"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -548,6 +548,8 @@ class Waterfall:
         self.cols = np.interp(np.linspace(0, WF_FMAX, WF_W), self.freqs,
                               np.arange(len(self.freqs))).astype(int)
         self.hist = []            # puissances (linéaires) des dernières secondes, pour le S/N
+        self.band = (self.freqs > 300) & (self.freqs < 2700)
+        self.bandp = []           # 0.44.7 : puissance 300-2700 Hz, une valeur par ligne, sur 60 s
 
     def rows(self, audio):
         x = np.concatenate([self.rest, audio])
@@ -559,7 +561,19 @@ class Waterfall:
         p = np.abs(np.fft.rfft(seg, axis=1)) ** 2
         self.hist.extend(p)
         self.hist = self.hist[-int(12 * modem.FS / NFFT):]
+        self.bandp.extend(p[:, self.band].mean(axis=1))
+        self.bandp = self.bandp[-int(60 * modem.FS / NFFT):]
         return 10 * np.log10(p + 1e-12)[:, self.cols]
+
+    def level_rise(self, seconds=1.0):
+        """0.44.7 : dB entre le son des dernières secondes (300-2700 Hz) et le calme de la dernière
+        minute (10 % les plus calmes) : une voix, HFImage, du RTTY font monter ce chiffre."""
+        k = max(2, int(seconds * modem.FS / NFFT))
+        if len(self.bandp) < 4 * k:
+            return None
+        floor = np.percentile(self.bandp, 10)
+        now = np.mean(self.bandp[-k:])
+        return float(10 * np.log10((now + 1e-15) / (floor + 1e-15)))
 
     def snr(self, f_sig, seconds):
         """S/N (dB dans 2500 Hz) du signal centré sur f_sig, sur les dernières secondes."""
@@ -789,6 +803,10 @@ class EditBridge:
 
 
 
+class _TxStopped(Exception):
+    """0.44.7 : « ■ ARRÊTER » pendant le dépôt de l'image."""
+
+
 class _SkipDecode(Exception):
     """0.44.5 : décodage sauté (mesure de la vitesse, décodeur en pause)."""
 
@@ -887,6 +905,8 @@ class App(ctk.CTk):
         self.rx_hold = 0.0                # poste encore muet juste après l'émission
         self.rx_busy, self.rx_chunks = 0.0, 0     # 0.44.3 : temps passé à décoder (Mesurer la vitesse)
         self.rx_prof = {}                 # 0.44.5 : temps par partie de la réception
+        self.last_sent_crc = None         # 0.44.7 : image dont la liste Rx OK et la carte montrent les Rx OK
+        self._prev_crc = None
         self.rx_dec_pause = False         # 0.44.5 : décodeur en pause (2e moitié de la mesure)
         self._open_ms = {}                # 0.44.3 : temps de construction des fenêtres (Mesurer la vitesse)
         # 0.43.2 : ligne « En écoute depuis… » (on voit que la réception vit)
@@ -2255,12 +2275,22 @@ class App(ctk.CTk):
         if hasattr(self, "lb_net"):
             self.lb_net.configure(text=txt, text_color=col)
 
+    def current_crc(self):
+        """0.44.7 : image dont on montre les Rx OK : la dernière envoyée (-1 : envoi en cours, liste
+        vide) ; avant tout envoi depuis le lancement : celle du dernier Rx OK reçu."""
+        c = self.last_sent_crc
+        if c is None and self.rxok:
+            c = self.rxok[0].get("crc")
+        return c
+
     def _fill_rxok(self):
         """0.36 : comme HFImage : une ligne par station (dernier report), par ordre alphabétique,
         « INDICATIF  +18 dB  Prénom », en couleur selon le report (couleurs de la carte)."""
         last = {}
+        cur = self.current_crc()                  # 0.44.7 : seulement l'image en cours (comme la carte)
         for ok in self.rxok:                      # du plus récent au plus ancien
-            last.setdefault(hframe.file_call(ok["call"]), ok)
+            if ok.get("crc") == cur:
+                last.setdefault(hframe.file_call(ok["call"]), ok)
         keys = sorted(last)
         rw = max([7] + [len(last[k]["call"]) for k in keys])
         for w in self.ok_list.winfo_children():
@@ -3821,8 +3851,23 @@ class App(ctk.CTk):
         store()
 
     # --------------------------------------------------------------- émission
+    def _tx_btn_stop(self, on):
+        """0.44.7 : pendant tout l'envoi, ÉMISSION devient « ■ ARRÊTER » (rouge)."""
+        b = self.btn_tx
+        if on:
+            if not hasattr(self, "_tx_btn_look"):
+                self._tx_btn_look = {k: b.cget(k) for k in ("text", "fg_color", "hover_color")}
+            b.configure(state="normal", text=tr("■ ARRÊTER"), fg_color="#c62828", hover_color="#e53935",
+                        command=self.stop_tx)
+        else:
+            look = getattr(self, "_tx_btn_look", None)
+            if look:
+                b.configure(command=self.send, **look)
+            b.configure(state="normal")
+
     def send(self):
         if self.tx_busy:
+            self.stop_tx()
             return
         if not self.callsign():
             messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
@@ -3836,6 +3881,9 @@ class App(ctk.CTk):
         if not cfg["host"] or not cfg["url"]:
             messagebox.showerror("TxPix", "Réglez d'abord le serveur hybride (Réglages).")
             return
+        self._prev_crc = self.last_sent_crc       # 0.44.7 : nouvelle image : la liste Rx OK repart de zéro
+        self.last_sent_crc = -1
+        self._fill_rxok()
         self._start_tx(self._send_worker, data, ext, cfg)
 
     def resend(self):
@@ -3850,19 +3898,25 @@ class App(ctk.CTk):
     def _start_tx(self, fn, *args):
         self.tx_busy = True
         self.stop_tx_flag.clear()
-        self.btn_tx.configure(state="disabled")
+        self._tx_btn_stop(True)                   # 0.44.7 : ÉMISSION -> ■ ARRÊTER
         self.tx_bar.set(0)
         threading.Thread(target=self._tx_thread, args=(fn, args), daemon=True).start()
 
     def _tx_thread(self, fn, args):
         try:
             fn(*args)
+        except _TxStopped:
+            self.ui(self.log, tr("Envoi arrêté : rien n'a été émis."))
+            self.ui(self.set_status, tr("Envoi arrêté."))
         except Exception as e:
             self.ui(self.log, "ERREUR : %s" % e)
             self.ui(self.set_status, "Erreur : %s" % e)
         finally:
             self.tx_busy = False
-            self.ui(self.btn_tx.configure, state="normal")
+            if self.last_sent_crc == -1:          # envoi arrêté ou raté avant le dépôt : liste d'avant
+                self.last_sent_crc = self._prev_crc
+                self.ui(self._fill_rxok)
+            self.ui(self._tx_btn_stop, False)
 
     def _send_worker(self, data, ext, cfg):
         call = self.callsign()
@@ -3874,14 +3928,21 @@ class App(ctk.CTk):
         name = hframe.file_name(call, stamp, ext)
         self.ui(self.set_status, "Envoi de l'image sur %s…" % cfg["host"])
         self.ui(self.log, "Hybride : dépôt de %s sur %s…" % (fmt_size(len(data)), cfg["host"]))
-        prog = lambda fr: (self.ui(self.tx_bar.set, fr),
-                           self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr)))
+        def prog(fr):
+            if self.stop_tx_flag.is_set():        # 0.44.7 : ■ ARRÊTER pendant le dépôt
+                raise _TxStopped()
+            self.ui(self.tx_bar.set, fr)
+            self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr))
         keep = int(self.conf["hyb"].get("keep", 10) or 0)
         t0 = time.time()
         hybrid.upload(cfg, name, data, progress=prog, keep=keep, call=call)
         t1 = time.time()
         self.ui(self.set_status, "Vérification du lien public…")
+        if self.stop_tx_flag.is_set():
+            raise _TxStopped()
         url, base = hybrid.verify_public(cfg, name, data)
+        if self.stop_tx_flag.is_set():
+            raise _TxStopped()
         self.ui(self.log, "Hybride : image en ligne et vérifiée : %s" % url)
         self.ui(self.log, tr("Votre image déposée en {0} s, lien vérifié en {1} s").format(
             ("%.1f" % (t1 - t0)).replace(".", ","), ("%.1f" % (time.time() - t1)).replace(".", ",")))
@@ -3896,7 +3957,7 @@ class App(ctk.CTk):
         except OSError:
             pass
         if self.stop_tx_flag.is_set():
-            return
+            raise _TxStopped()
         self._announce_worker(*self.last_upload)
 
     def _announce_worker(self, base, size, crc, stamp, ext):
@@ -3917,27 +3978,64 @@ class App(ctk.CTk):
             x = dsp.resample(x, int(fs), FS_CARD)
         return (0.9 * lvl * x).astype(np.float32)
 
+    WAIT_CALM_S = 3.0          # 0.44.7 : calme continu demandé avant d'émettre
+    WAIT_RISE_DB = 3.0         # son de la bande au-dessus du calme de la dernière minute
+    WAIT_FRAME_S = 10.0        # une trame TxPix reçue il y a moins de 10 s : fréquence occupée
+
+    def _freq_busy(self):
+        """0.44.7 (comme HFImage, plus le niveau) : fréquence occupée ? -> raison, ou None."""
+        now = time.time()
+        if self.in_stream is not None:
+            d = self.rx_demod
+            if d is not None and now - getattr(d, "last_strong", 0) < 2:
+                return tr("trame TxPix en cours")
+            if now - getattr(self, "_last_frame_t", 0) < self.WAIT_FRAME_S:
+                return tr("trame TxPix reçue à l'instant")
+            wf = self.rx_wf
+            rise = wf.level_rise(1.0) if wf is not None else None
+            if rise is not None and rise > self.WAIT_RISE_DB:
+                return tr("signal sur la fréquence (+{0} dB)").format("%.0f" % rise)
+        f = getattr(self, "rig_freq", None) or self.dial_hz()
+        if f:
+            me = hframe.file_call(self.callsign() or "#")
+            for d in list(self.online.values()):
+                try:
+                    near = abs(int(d.get("freq") or 0) - int(f)) <= 3000
+                except (TypeError, ValueError):
+                    near = False
+                c = str(d.get("call") or "")
+                if near and d.get("state") == "TX" and c and hframe.file_call(c) != me \
+                        and now - float(d.get("seen") or 0) < 60:
+                    return tr("{0} en émission").format(c)
+        return None
+
     def _wait_free(self, what):
-        """« Attendre fréquence libre » : l'émission attend que la fréquence soit libre (2 min au plus)."""
+        """« Attendre fréquence libre » : l'émission part après 3 s de calme continu (2 min au plus)."""
         if not self.v_waitfree.get():
             return True
         t0 = time.time()
-        said = False
+        calm_since = None
+        said = None
         while time.time() - t0 < 120:
             if self.stop_tx_flag.is_set():
                 return False
-            wf = self.rx_wf
-            lvl = wf.snr(float(self.v_fc.get()), 1.5) if wf is not None and self.in_stream is not None else None
-            if lvl is None or lvl < -3:
-                if said:
-                    self.ui(self.log, "Fréquence libre : départ de l'émission (%s)." % what)
-                return True
-            if not said:
-                self.ui(self.log, "Fréquence occupée : émission en attente (%s)." % what)
-                said = True
-            self.ui(self.set_status, "Fréquence occupée : %s en attente (%.0f s)…" % (what, time.time() - t0))
-            time.sleep(1.0)
-        self.ui(self.log, "Fréquence toujours occupée après 2 min : %s annulé." % what)
+            why = self._freq_busy()
+            now = time.time()
+            if why is None:
+                calm_since = calm_since or now
+                if now - calm_since >= self.WAIT_CALM_S:
+                    if said:
+                        self.ui(self.log, tr("Fréquence libre : départ de l'émission ({0}).").format(what))
+                    return True
+            else:
+                calm_since = None
+                if why != said:
+                    self.ui(self.log, tr("Fréquence occupée ({0}) : émission en attente ({1}).").format(why, what))
+                    said = why
+                self.ui(self.set_status, tr("Fréquence occupée ({0}) : en attente {1} s…").format(
+                    why, int(now - t0)))
+            time.sleep(0.25)
+        self.ui(self.log, tr("Fréquence toujours occupée après 2 min : {0} annulé.").format(what))
         return False
 
     def _transmit(self, sig, what, wrap_wav=True, wait=True):
@@ -4076,6 +4174,8 @@ class App(ctk.CTk):
         return self._transmit(tx.read(tx.total), what, wrap_wav)
 
     def stop_tx(self):
+        if self.tx_busy and not self.stop_tx_flag.is_set():
+            self.log(tr("Arrêt demandé : l'envoi s'arrête."))
         self.stop_tx_flag.set()
 
     # ----------------------------------------------------------- Accord, ID
@@ -4787,6 +4887,8 @@ class App(ctk.CTk):
             time.sleep(0.002)                     # 0.44.3 : on laisse la main à l'affichage (clics)
 
     def _on_frame(self, fr, local, snr=None):
+        if local is None:
+            self._last_frame_t = time.time()      # 0.44.7 : « Attendre fréquence libre »
         try:
             ann = hframe.decode(fr["payload"])
         except Exception as e:

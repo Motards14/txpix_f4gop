@@ -68,3 +68,35 @@ class TestCoupeQrm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEssaisDansLeBruit(unittest.TestCase):
+    """TxPix 0.44.7 : dans le bruit seul, presque aucun décodage complet (mot de synchro vérifié
+    avant), et une trame à -4 dB toujours décodée."""
+
+    def test_peu_d_essais(self):
+        import numpy as np
+        import modem as M
+        import hframe
+        n0 = M.PROF["n_essais"]
+        d = M.StreamDemod(M.BAUD, 1500.0)
+        x = np.random.default_rng(9).normal(0, 0.05, 20 * M.FS)
+        for i in range(0, len(x), M.FS // 10):
+            d.feed(x[i:i + M.FS // 10])
+        self.assertLess(M.PROF["n_essais"] - n0, 200)      # avant 0.44.7 : environ 1000 (ici ~80)
+
+    def test_trame_faible(self):
+        import numpy as np
+        import modem as M
+        import hframe
+        pl = hframe.encode("M7WUV", 123456, 0x1234ABCD, "https://x.org/t/", 1764680000, "jpg", "IO92")
+        tx = M.TxStream(M.transmission_bits([pl], M.BAUD), M.BAUD, 1500.0, fs=M.FS, amplitude=0.3)
+        sig = np.asarray(tx.read(tx.remaining())).ravel()
+        sigma = np.sqrt(np.mean(sig ** 2) / 10 ** (-4 / 10) * (M.FS / 2) / 2500)
+        x = np.concatenate([np.zeros(2 * M.FS), sig, np.zeros(2 * M.FS)])
+        x = x + np.random.default_rng(100).normal(0, sigma, len(x))
+        d = M.StreamDemod(M.BAUD, 1500.0)
+        out = []
+        for i in range(0, len(x), M.FS // 10):
+            out += d.feed(x[i:i + M.FS // 10])
+        self.assertTrue(any(o["payload"] == pl for o in out))

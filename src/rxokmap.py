@@ -232,10 +232,7 @@ class RxOkMap(ctk.CTkToplevel):
 
     def last_crc(self):
         """0.43 : CRC de la dernière image envoyée (sinon : celle du dernier Rx OK reçu)."""
-        c = getattr(self.app, "last_sent_crc", None)
-        if c is None and self.app.rxok:
-            c = self.app.rxok[0].get("crc")
-        return c
+        return self.app.current_crc()            # 0.44.7 : même image que la liste Rx OK
 
     def stations(self):
         now = time.time()
