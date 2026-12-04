@@ -51,6 +51,7 @@ class MessageWindow(ctk.CTkToplevel):
         self.items = []                 # dicts : call, text, t, snr, trans, pair
         self.pos = 0
         self.title("TxPix — " + tr("Message reçu"))
+        self.transient(app)                       # 0.46.12 : toujours devant TxPix
         self.geometry("620x380")
         self.minsize(460, 280)
         self.protocol("WM_DELETE_WINDOW", self.withdraw)
@@ -147,6 +148,7 @@ class MessageWindow(ctk.CTkToplevel):
         if self.app.conf.get("msg_bell", True):
             self.bell()
         flash_taskbar(self)
+        flash_taskbar(self.app)                   # TxPix réduit : c'est son bouton qui clignote
 
     def go(self, d):
         self.pos = max(0, min(len(self.items) - 1, self.pos + d))

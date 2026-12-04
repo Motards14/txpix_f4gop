@@ -160,6 +160,7 @@ class RxOkMap(ctk.CTkToplevel):
         self.app = app
         self.fam = font_family or "Segoe UI"
         self.title("Carte des Rx OK — TxPix")
+        self.transient(app)                       # 0.46.12 : toujours devant TxPix (comme HFImage)
         self.geometry(app.conf.get("map_geom") or "1000x700")
         self.minsize(720, 460)
         top = ctk.CTkFrame(self, fg_color="transparent")
@@ -472,8 +473,15 @@ class RxOkMap(ctk.CTkToplevel):
         if path:
             app.log("Carte des Rx OK en GIF animé : %s (%d ko)" % (os.path.basename(path), os.path.getsize(path) // 1024))
             app.load_image(path)
+            try:                                  # 0.46.12 : la carte reste devant ; TxPix sur l'onglet TX
+                app.tabs.set("TX")
+                app._tab_changed()
+            except Exception:
+                pass
             try:
-                app.lift()
+                self.btn_gif.configure(text="Collé ✓")
+                self.after(2000, lambda: self.winfo_exists() and self.btn_gif.configure(text="Coller en TX"))
+                self.lift()
             except tk.TclError:
                 pass
 

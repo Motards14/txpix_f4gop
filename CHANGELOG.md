@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.12 — la carte reste devant
+- Carte des Rx OK, Sites des stations et Message reçu restent toujours devant la fenêtre de
+  TxPix (comme HFImage), et se réduisent avec elle.
+- « Coller en TX » : la carte reste au premier plan, TxPix passe sur l'onglet TX derrière elle,
+  le bouton affiche « Collé ✓ » pendant 2 s. Avant, la carte passait derrière TxPix et on la
+  croyait fermée.
+
 ## Version 0.46.11 — changement de bande : la bonne bande latérale
 - Fréquence choisie dans le menu de TxPix : le poste passe aussi en LSB sous 10 MHz et en USB à
   partir de 10 MHz (60 m en USB) ; en DATA, il y reste (LSB-DATA ↔ USB-DATA). Avant, seule la

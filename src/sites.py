@@ -103,6 +103,7 @@ class SitesWindow(tk.Toplevel):
         super().__init__(app)
         self.app = app
         self.title("Sites des stations")
+        self.transient(app)                       # 0.46.12 : toujours devant TxPix
         self.geometry("900x620")
         self.cache = {}            # url -> {"img", "etag", "lastmod", "t", "err", "raw"}
         self.cards = []
