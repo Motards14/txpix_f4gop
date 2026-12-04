@@ -621,14 +621,16 @@ def build(lang):
 
     # ------------------------------------------------------------------ 10
     s.append(P(T("10. Site web / Digi-Sites", "10. Website / Digi-Sites"), "h1"))
-    s.append(P(T("Comme HFImage et EasyPal : chaque image reçue peut être mise en ligne sur votre site, avec un bandeau "
-                 "indicatif, date UTC et bande. TxPix utilise ses propres noms de fichiers (<b>txpix1</b>, txpix2…), "
-                 "pour ne pas se mêler aux images d'HFImage. Vos images émises vont dans TX1.jpg … TX5.jpg, et la page "
-                 "txpix.html les montre. Réglages → « Site web / Digi-Sites… ».",
-                 "Like HFImage and EasyPal: each received picture can be put on your web site, with a banner showing "
-                 "callsign, UTC date and band. TxPix uses its own file names (<b>txpix1</b>, txpix2…), so as not to mix "
-                 "with HFImage's pictures. Your sent pictures go to TX1.jpg … TX5.jpg, shown by the txpix.html page. "
-                 "Settings → \"Website / Digi-Sites…\".")))
+    s.append(P(T("Comme HFImage et EasyPal : chaque image reçue peut être mise en ligne sur votre site sous le nom "
+                 "<b>image1</b> (les précédentes glissent : image2, image3…), avec un bandeau indicatif, date UTC et "
+                 "bande ; Digi-Sites lit image1. TxPix dépose aussi la dernière sous le nom <b>txpix1</b> : c'est elle "
+                 "que montre « Sites des stations », sans mélange avec les images reçues par HFImage. Vos images émises "
+                 "vont dans TX1.jpg … TX5.jpg, et la page txpix.html les montre. Réglages → « Site web / Digi-Sites… ».",
+                 "Like HFImage and EasyPal: each received picture can be put on your web site as <b>image1</b> (older "
+                 "ones move down: image2, image3…), with a banner showing callsign, UTC date and band; Digi-Sites reads "
+                 "image1. TxPix also uploads the latest one as <b>txpix1</b>: that is the one \"Station sites\" shows, "
+                 "without mixing in pictures received by HFImage. Your sent pictures go to TX1.jpg … TX5.jpg, shown by "
+                 "the txpix.html page. Settings → \"Website / Digi-Sites…\".")))
 
     # ------------------------------------------------------------------ 11
     s.append(P(T("11. TxPix et HFImage ensemble", "11. TxPix and HFImage together"), "h1"))

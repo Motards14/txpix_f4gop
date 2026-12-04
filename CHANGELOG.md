@@ -1,5 +1,16 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.1 — traductions et messages
+- Interface en anglais (et dans les 7 langues) : la fenêtre « Serveur hybride » (note, « Tester »,
+  résultats du test), la fenêtre « Site web / Digi-Sites », l'onglet Simulation et un exemple de
+  « Ma station » étaient restés en français. Toutes les fenêtres ont été revues en anglais.
+- Envoi d'un message : la fenêtre principale passe tout de suite sur l'onglet **Messages**.
+- Onglet Messages : bouton **Effacer les messages** (avec confirmation).
+- Fenêtre Envoi texte, liste « Messages envoyés — reçus par » : clic droit → **Supprimer ce
+  message**, et bouton **Tout effacer…** (avec confirmation).
+- Mode d'emploi : le chapitre Site web précise que TxPix dépose image1 (Digi-Sites) et txpix1
+  (Sites des stations).
+
 ## Version 0.46 — nouvelle trame : plus sensible et plus courte
 - **Trame courte de 56 octets avec un code correcteur plus fort** (taux 1/3 au lieu de 1/2) et son
   propre mot de synchro. Banc d'essai, 40 annonces par ligne, position et décalage de fréquence au

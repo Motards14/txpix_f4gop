@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46"
+VERSION = "0.46.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1381,6 +1381,10 @@ class App(ctk.CTk):
         self.after(1500, self._first_run_wizard)          # 0.45 : assistant au premier lancement
         _set = self.tabs.set
         self.tabs.set = lambda name: (self._ensure_page(name), _set(name))
+        mh = ctk.CTkFrame(self.tabs.tab("Messages"), fg_color="transparent")      # 0.46.1
+        mh.pack(fill="x", padx=6)
+        ctk.CTkButton(mh, text="Effacer les messages", width=160, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.clear_messages).pack(side="right")
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
                                      fg_color=C_CARD2, text_color=C_TEXT)
         self.msgbox.pack(fill="both", expand=True, padx=6, pady=6)
@@ -2459,9 +2463,9 @@ class App(ctk.CTk):
         ctk.CTkButton(bf, text="∿  Simuler l'annonce", height=38, width=220, command=self.simulate).pack(side="left")
         ctk.CTkButton(bf, text="✓  Simuler un Rx OK reçu", height=38, width=220, fg_color=C_OK,
                       hover_color=C_OK, command=self.simulate_rxok).pack(side="left", padx=10)
-        ctk.CTkLabel(p, text="La trame d'annonce de l'image choisie (onglet TX) passe dans un canal HF simulé.\n"
-                             "Si l'image a déjà été envoyée sur le serveur, elle est téléchargée et vérifiée comme\n"
-                             "une vraie réception ; sinon elle est prise sur le PC (pas d'envoi FTP).",
+        ctk.CTkLabel(p, text=tr("La trame d'annonce de l'image choisie (onglet TX) passe dans un canal HF simulé.\n"
+                                "Si l'image a déjà été envoyée sur le serveur, elle est téléchargée et vérifiée comme\n"
+                                "une vraie réception ; sinon elle est prise sur le PC (pas d'envoi FTP)."),
                      text_color=C_MUTED, justify="left").pack(anchor="w", padx=18, pady=6)
         return p
 
@@ -3585,7 +3589,7 @@ class App(ctk.CTk):
         ttk.Checkbutton(f, text="Ajouter ces informations sur les images émises", variable=b["tc_on"]).grid(
             row=0, column=0, columnspan=3, sticky="w")
         rows = [("Poste", "tc_rig", tr("vide = poste lu par CAT") + (f" ({model})" if model else "")),
-                ("Puissance (W)", "tc_power", "ex. 100"), ("Antenne", "tc_ant", "ex. dipôle 40 m, Yagi 3 él."),
+                ("Puissance (W)", "tc_power", "ex. 100"), ("Antenne", "tc_ant", tr("ex. dipôle 40 m, Yagi 3 él.")),
                 ("QTH", "tc_qth", "ex. Flers (61)"), ("Autre", "tc_extra", "ex. TNX QSO 73 !")]
         for i, (lab, k, hint) in enumerate(rows, 1):
             ttk.Label(f, text=lab).grid(row=i, column=0, sticky="w", pady=2)
@@ -4019,10 +4023,10 @@ class App(ctk.CTk):
         v_url = tk.StringVar(value=self.conf.get("web_url", ""))
         v_n = tk.StringVar(value=str(self.conf.get("web_count", 20)))
         v_block = tk.StringVar(value=self.conf.get("web_block", ""))
-        ttk.Label(f, text="Comme HFImage et EasyPal : chaque image reçue est mise en ligne sur votre site sous le nom\n"
-                          "image1, sans extension (les précédentes glissent : image2, image3…), avec indicatif,\n"
-                          "date UTC, GMSK et bande. Digi-Sites lit image1 à la racine du site (dossier vide).\n"
-                          "Vos images émises vont dans TX1.jpg … TX5.jpg ; la page s'appelle txpix.html.",
+        ttk.Label(f, text=tr("Comme HFImage et EasyPal : chaque image reçue est mise en ligne sur votre site sous le nom\n"
+                             "image1, sans extension (les précédentes glissent : image2, image3…), avec indicatif,\n"
+                             "date UTC, GMSK et bande. Digi-Sites lit image1 à la racine du site (dossier vide).\n"
+                             "Vos images émises vont dans TX1.jpg … TX5.jpg ; la page s'appelle txpix.html."),
                   justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
         ttk.Checkbutton(f, text="Mettre en ligne les images reçues", variable=v_on).grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
@@ -4063,11 +4067,11 @@ class App(ctk.CTk):
         own_ui()
         lb = ttk.Label(f, text="", foreground="#2fa84f", wraplength=540, justify="left")
         lb.grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Label(f, text="Serveur FTP, identifiant et mot de passe : ceux du mode hybride (Réglages),\n"
+        ttk.Label(f, text=tr("Serveur FTP, identifiant et mot de passe : ceux du mode hybride (Réglages),\n"
                           "ou ceux de « Autre serveur FTP pour le site ».\n"
                           "Dossier vide = racine du site (comme EasyPal et HFImage).\n"
                           "Ex. qsl.net : dossier vide, lien https://www.qsl.net/f4gop\n"
-                          "Ex. : dossier « dsstv », lien http://monsite.free.fr/dsstv",
+                          "Ex. : dossier « dsstv », lien http://monsite.free.fr/dsstv"),
                   justify="left").grid(row=9, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
         def store():
@@ -4558,6 +4562,7 @@ class App(ctk.CTk):
         payload = hframe.encode_text(self.callsign(), text)
         sent = hframe.decode(payload)["text"]
         self._message(self.callsign(), sent, mine=True)
+        self.tabs.set("Messages")                 # 0.46.1 : on voit tout de suite le message parti
         iid = self.text_id(self.callsign(), sent)          # 0.44 : accusés de réception
         self.sent_msgs.pop(iid, None)
         self.sent_msgs[iid] = dict(text=sent, t=time.time(), acks={})
@@ -4614,6 +4619,36 @@ class App(ctk.CTk):
         for iid, m in reversed(list(self.sent_msgs.items())):
             tv.insert("", "end", iid=str(iid), tags=("ok",) if m["acks"] else (),
                       values=(time.strftime("%H:%M", time.localtime(m["t"])), m["text"], self._msg_status(m)))
+
+    def clear_messages(self):
+        """0.46.1 : vide l'onglet Messages (après confirmation)."""
+        if not self.msgbox.get("1.0", "end").strip():
+            return
+        if messagebox.askyesno("TxPix", tr("Effacer tous les messages de l'onglet Messages ?"), parent=self):
+            self.msgbox.delete("1.0", "end")
+
+    def _sent_msg_menu(self, ev):
+        """0.46.1 : clic droit sur un message envoyé : le supprimer."""
+        iid = self.tv_sent.identify_row(ev.y)
+        if not iid:
+            return
+        self.tv_sent.selection_set(iid)
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label=tr("Supprimer ce message"), command=lambda: self._sent_msg_delete(int(iid)))
+        m.add_command(label=tr("Tout effacer…"), command=self._sent_msg_clear)
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def _sent_msg_delete(self, iid):
+        self.sent_msgs.pop(iid, None)
+        self._save_msgs()
+
+    def _sent_msg_clear(self):
+        if not self.sent_msgs:
+            return
+        if messagebox.askyesno("TxPix", tr("Effacer les {0} messages envoyés de la liste ?").format(len(self.sent_msgs)),
+                               parent=self._txt_win):
+            self.sent_msgs.clear()
+            self._save_msgs()
 
     def _sent_msg_show(self, _e=None):
         sel = self.tv_sent.selection()
@@ -4702,9 +4737,15 @@ class App(ctk.CTk):
         sb.pack(side="right", fill="y")
         tv.pack(fill="both", expand=True)
         tv.bind("<Double-Button-1>", self._sent_msg_show)
-        ctk.CTkLabel(sc, text="Double-clic : le message en entier.  Les stations en TxPix 0.44 ou plus renvoient "
-                              "un accusé par Internet.", text_color=C_MUTED, font=ctk.CTkFont(size=11)).pack(
-            anchor="w", padx=12, pady=(0, 8))
+        tv.bind("<Button-3>", self._sent_msg_menu)            # 0.46.1 : supprimer
+        tv.bind("<Button-2>", self._sent_msg_menu)
+        fb = ctk.CTkFrame(sc, fg_color="transparent")                       # 0.46.1
+        fb.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkButton(fb, text="Tout effacer…", width=120, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self._sent_msg_clear).pack(side="right")
+        ctk.CTkLabel(fb, text="Double-clic : le message en entier ; clic droit : le supprimer.  Les stations en "
+                              "TxPix 0.44 ou plus renvoient un accusé par Internet.", text_color=C_MUTED,
+                     font=ctk.CTkFont(size=11), wraplength=560, justify="left").pack(side="left", anchor="w")
         self._fill_sent()
 
     def _message(self, call, text, mine=False, snr=None):
@@ -6057,15 +6098,15 @@ class ServerDialog(ctk.CTkToplevel):
                          show="•" if key == "pass" else "").grid(row=r, column=1, sticky="w", padx=12, pady=4)
         ctk.CTkCheckBox(g, text="FTPS (chiffré)", variable=self.v_tls).grid(row=len(rows), column=1,
                                                                             sticky="w", padx=12, pady=6)
-        ctk.CTkLabel(c, text="Dossier conseillé : « %s ». Si vous choisissez le dossier d'HFImage, les images\n"
-                             "vont dans son sous-dossier « %s » : celles d'HFImage ne sont jamais effacées.\n"
-                             "Le lien public doit être l'adresse web de ce dossier, assez courte pour la trame\n"
-                             "radio (environ 50 caractères). Le mot de passe est chiffré sur ce PC et n'est\n"
-                             "jamais émis par radio." % (SUBDIR, SUBDIR),
+        ctk.CTkLabel(c, text=tr("Dossier conseillé : « {0} ». Si vous choisissez le dossier d'HFImage, les images\n"
+                                "vont dans son sous-dossier « {1} » : celles d'HFImage ne sont jamais effacées.\n"
+                                "Le lien public doit être l'adresse web de ce dossier, assez courte pour la trame\n"
+                                "radio (environ 50 caractères). Le mot de passe est chiffré sur ce PC et n'est\n"
+                                "jamais émis par radio.").format(SUBDIR, SUBDIR),
                      text_color=C_MUTED, justify="left").pack(anchor="w", padx=14)
         bf = ctk.CTkFrame(c, fg_color="transparent")
         bf.pack(fill="x", padx=14, pady=12)
-        ctk.CTkButton(bf, text="Tester", width=100, fg_color=C_CARD2, text_color=C_TEXT,
+        ctk.CTkButton(bf, text=tr("Tester"), width=100, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.test).pack(side="left")
         ctk.CTkButton(bf, text="Annuler", width=100, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.destroy).pack(side="right")
@@ -6102,20 +6143,20 @@ class ServerDialog(ctk.CTkToplevel):
         except ValueError:
             return
         if cfg["url"] and not hframe.url_fits(cfg["url"]):
-            self.res.configure(text="Lien public trop long pour la trame radio : %s\n"
-                                    "Raccourcissez le dossier (environ 50 caractères au plus)." % cfg["url"])
+            self.res.configure(text=tr("Lien public trop long pour la trame radio : {0}\n"
+                                       "Raccourcissez le dossier (environ 50 caractères au plus).").format(cfg["url"]))
             return
-        self.res.configure(text="Test en cours…")
+        self.res.configure(text=tr("Test en cours…"))
 
         def run():
             try:
                 url, base = hybrid.test_server(cfg)
-                msg = "Serveur OK : dépôt FTP et lien public vérifiés.\nImages déposées dans « %s », lien %s" % (
-                    cfg["dir"] or "(racine)", base)
+                msg = tr("Serveur OK : dépôt FTP et lien public vérifiés.\nImages déposées dans « {0} », lien {1}").format(
+                    cfg["dir"] or tr("(racine)"), base)
             except Exception as e:
-                msg = "Échec : %s" % e
+                msg = tr("Échec : {0}").format(e)
             self.app.ui(self.res.configure, text=msg)
-            self.app.ui(self.app.log, "Test du serveur : " + msg)
+            self.app.ui(self.app.log, tr("Test du serveur : ") + msg)
         threading.Thread(target=run, daemon=True).start()
 
 
