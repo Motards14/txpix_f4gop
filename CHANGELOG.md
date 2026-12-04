@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.5 — affichage plus léger
+- Cascade : chaque nouvelle ligne est coloriée une seule fois, à son arrivée (avant : toute la
+  cascade recoloriée à chaque rafraîchissement). Ajout d'une ligne sans recopier toute la cascade,
+  calcul des niveaux plus rapide. Image identique, pixel pour pixel (vérifié sur 261 images :
+  réception, émission, silence, changement de taille). Banc : environ 35 % de temps en moins.
+- « Mesurer la vitesse » : nouveau détail « Dans _poll » : ce qui tourne à chaque rafraîchissement
+  (S-mètre, voyants, journal, présence…) avec le temps de chacun.
+
 ## Version 0.46.4 — messages plus longs
 - Un message peut faire **176 octets** (avant 65) : au-delà de 65, il part en 2 à 4 trames courtes à
   la suite (environ 6 s chacune, même sensibilité que la trame de la 0.46). Exemple : 87 octets =

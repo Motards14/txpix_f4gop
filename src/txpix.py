@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.4"
+VERSION = "0.46.5"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -5615,6 +5615,7 @@ class App(ctk.CTk):
                 finally:
                     cost[name] = cost.get(name, 0.0) + time.perf_counter() - t
                     calls[name] = calls.get(name, 0) + 1
+            timed.__name__ = name                 # 0.46.5 : vrai nom dans le détail de _poll
             setattr(self, name, timed)
         for n in self.SPEED_FUNCS:
             wrap(n)
@@ -5622,6 +5623,7 @@ class App(ctk.CTk):
         lags2 = []
         import modem as _m
         prof0 = dict(self.rx_prof)
+        self._poll_cost = {}                      # 0.46.5
         bg0 = dict(self._bg_cost)
         self._speed_bg0 = bg0
         mprof0 = dict(_m.PROF)
@@ -5731,6 +5733,11 @@ class App(ctk.CTk):
         for n in sorted(cost, key=lambda n: -cost[n]):
             L.append("    %-16s %5.1f %%   %4d fois, %6.1f ms chacune" % (n, 100 * cost[n] / dur, calls[n],
                                                                          1000 * cost[n] / calls[n]))
+        pc = getattr(self, "_poll_cost", {})          # 0.46.5 : ce que fait _poll, appel par appel
+        if pc:
+            L.append("  Dans _poll (réception, poste, Internet…) :")
+            for n, (c, k) in sorted(pc.items(), key=lambda kv: -kv[1][0])[:10]:
+                L.append("    %-22s %5.1f %%   %4d fois, %6.2f ms chacune" % (n[:22], 100 * c / dur, k, 1000 * c / k))
         bg0 = getattr(self, "_speed_bg0", {})
         L.append("  Fenêtres ouvertes pendant la mesure :")
         used = {k: v - bg0.get(k, 0.0) for k, v in self._bg_cost.items() if v - bg0.get(k, 0.0) > 0}
@@ -5971,12 +5978,25 @@ class App(ctk.CTk):
                 k += 1
                 if kind == "call":
                     fn, a = val
+                    pc = self._poll_cost if getattr(self, "_speed", None) is not None else None
+                    t = time.perf_counter() if pc is not None else 0.0
                     try:
                         fn(*a[0], **a[1])
                     except Exception:
                         traceback.print_exc()
+                    if pc is not None:                    # 0.46.5 : détail de « Mesurer la vitesse »
+                        n = getattr(fn, "__name__", "?")
+                        c = pc.setdefault(n, [0.0, 0])
+                        c[0] += time.perf_counter() - t
+                        c[1] += 1
                 elif kind == "log":
+                    pc = self._poll_cost if getattr(self, "_speed", None) is not None else None
+                    t = time.perf_counter() if pc is not None else 0.0
                     self.log(val)
+                    if pc is not None:
+                        c = pc.setdefault("log (journal)", [0.0, 0])
+                        c[0] += time.perf_counter() - t
+                        c[1] += 1
                 elif kind in ("wf", "wftx"):
                     self._wf_add(val, kind == "wftx")
         except queue.Empty:
@@ -5990,6 +6010,20 @@ class App(ctk.CTk):
             pass
         self.after(120, self._poll)
 
+    @staticmethod
+    def _pct(a, q):
+        """0.46.5 : comme np.percentile (interpolation linéaire, même résultat), mais par np.partition :
+        plusieurs fois plus rapide sur une ligne de cascade."""
+        a = np.asarray(a, dtype=np.float64).ravel()
+        n = len(a)
+        pos = q / 100.0 * (n - 1)
+        k = int(np.floor(pos))
+        f = pos - k
+        if k + 1 >= n:
+            return float(np.partition(a, n - 1)[n - 1])
+        part = np.partition(a, [k, k + 1])
+        return float(part[k] + (part[k + 1] - part[k]) * f)
+
     def _wf_add(self, rows, tx=False):
         """Nouvelles lignes de la cascade ; leurs couleurs sont fixées maintenant (comme HFImage) :
         une émission ne fausse plus l'échelle, et le retour en réception est tout de suite normal."""
@@ -5997,7 +6031,7 @@ class App(ctk.CTk):
         rows = np.asarray(rows, dtype=np.float64)
         m = len(rows)
         if tx:
-            top = float(np.percentile(rows, 99.9))
+            top = self._pct(rows, 99.9)
             if self.wf_tx[0] and getattr(self, "wf_txtop", None) is not None:
                 top = max(top, self.wf_txtop - 0.5)      # même échelle pendant toute l'émission
             self.wf_txtop = top                        # (un silence en fin d'émission reste sombre)
@@ -6005,8 +6039,8 @@ class App(ctk.CTk):
             # fond de bruit léger autour de notre signal propre (sinon tout noir)
             rows = np.maximum(rows, lo + np.clip(np.random.normal(3.5, 2.2, rows.shape), 0, None))
         else:
-            med = float(np.percentile(rows, 20))
-            pk = float(np.percentile(rows, 99.7))
+            med = self._pct(rows, 20)
+            pk = self._pct(rows, 99.7)
             if self.wf_floor is None or self.wf_rows == 0:
                 self.wf_floor, self.wf_peak = med, pk
             else:
@@ -6014,12 +6048,27 @@ class App(ctk.CTk):
                 self.wf_peak = max(pk, 0.9 * self.wf_peak + 0.1 * pk)
             lo = self.wf_floor
             hi = max(self.wf_peak, lo + rng)            # un simple souffle reste sombre
-        self.wf_data = np.vstack([rows[::-1], self.wf_data])[:WF_H]   # récent en haut
-        self.wf_lo = np.concatenate([np.full(m, lo), self.wf_lo])[:WF_H]
-        self.wf_hi = np.concatenate([np.full(m, hi), self.wf_hi])[:WF_H]
-        self.wf_tx = np.concatenate([np.full(m, tx), self.wf_tx])[:WF_H]
+        m = min(m, WF_H)
+        if m == 0:
+            return
+        rows = rows[-m:]
+        # 0.46.5 : décalage sur place (plus de recopie de toute la cascade), récent en haut
+        self.wf_data[m:] = self.wf_data[:-m]
+        self.wf_data[:m] = rows[::-1]
+        for arr, v in ((self.wf_lo, lo), (self.wf_hi, hi), (self.wf_tx, tx)):
+            arr[m:] = arr[:-m]
+            arr[:m] = v
         self.wf_rows = min(WF_H, self.wf_rows + m)
+        # 0.46.5 : les nouvelles lignes sont coloriées une fois, à leur arrivée (échelle de leur arrivée)
+        rgb = getattr(self, "_wf_rgb", None)
+        if rgb is not None:
+            rgb[m:] = rgb[:-m]
+            rgb[:m] = self._wf_color(self.wf_data[:m], self.wf_lo[:m], self.wf_hi[:m])
         self.wf_dirty = True
+
+    def _wf_color(self, data, lo, hi):
+        norm = (data - lo[:, None]) / (hi[:, None] - lo[:, None] + 1e-9)
+        return WF_LUT[np.clip(norm[:, self._wf_cols] * 255, 0, 255).astype(np.uint8)]
 
     def _draw_wf(self):
         """Cascade. 0.23 : les éléments du dessin sont gardés et seulement mis à jour (plus rapide)."""
@@ -6035,6 +6084,7 @@ class App(ctk.CTk):
         if getattr(self, "_wf_size", None) != (cw, h):    # taille changée : on refait le décor
             self._wf_size = (cw, h)
             self._wf_cols = np.minimum((np.arange(cw) * WF_W / cw).astype(int), WF_W - 1)
+            self._wf_rgb = self._wf_color(self.wf_data, self.wf_lo, self.wf_hi)     # 0.46.5 : tout, une fois
             cv.delete("all")
             self._imgs["wf"] = tk.PhotoImage(width=cw, height=h)
             cv.create_image(0, WF_TOP, anchor="nw", image=self._imgs["wf"])
@@ -6047,16 +6097,15 @@ class App(ctk.CTk):
                                              fill="#8f9aa7", font=("Segoe UI", 10), state="hidden")
             self._wf_txsig = None
         cols = self._wf_cols
-        lo, hi = self.wf_lo[:h, None], self.wf_hi[:h, None]
-        norm = (img[:h] - lo) / (hi - lo + 1e-9)          # chaque ligne avec l'échelle de son arrivée
-        view = norm[:, cols]
-        if silent:
-            view = np.where(self.wf_tx[:h, None], view, 0.0)
-        rgb = WF_LUT[np.clip(view * 255, 0, 255).astype(np.uint8)]
+        rgb = self._wf_rgb[:h]                            # 0.46.5 : lignes déjà coloriées à leur arrivée
+        if silent:                                        # pas de son : noir, sauf nos lignes d'émission
+            rgb = np.where(self.wf_tx[:h, None, None], rgb, WF_LUT[0])
         data = b"P6\n%d %d\n255\n" % (cw, h) + np.ascontiguousarray(rgb).tobytes()
         self._imgs["wf"].configure(data=data, format="ppm")
         # courbe du spectre (moyenne des dernières lignes, lissée), même règle de contraste
-        recent = np.mean(norm[:min(6, max(1, self.wf_rows))], axis=0)
+        nr = min(6, max(1, self.wf_rows))
+        norm = (img[:nr] - self.wf_lo[:nr, None]) / (self.wf_hi[:nr, None] - self.wf_lo[:nr, None] + 1e-9)
+        recent = np.mean(norm, axis=0)
         recent = np.convolve(recent, np.ones(7) / 7, mode="same")
         self.spec = recent if self.spec is None or self.spec.shape != recent.shape else 0.6 * self.spec + 0.4 * recent
         smin = np.percentile(self.spec, 5)
