@@ -1,3 +1,5 @@
+<a href="docs/images/affiche_txpix.jpg"><img src="docs/images/affiche_txpix.jpg" width="100%" alt="Affiche TxPix de F4GOP"></a>
+
 # <img src="docs/images/icone.png" width="64" align="center"> TxPix F4GOP
 
 **Images HF en mode hybride, façon EZ Pix : l'image passe par Internet, une courte trame GMSK l'annonce sur l'air.**
@@ -16,6 +18,12 @@ Programme de F4GOP (Denis, IN98QR) pour Windows et Linux : vous déposez votre i
 - Au premier lancement, choisissez où TxPix range ses fichiers : **Documents\TxPix** (conseillé) ou un autre dossier.
 - Ensuite, le programme **se met à jour tout seul** : un bandeau apparaît quand une nouvelle version est publiée, un clic suffit.
 - Toutes les versions et leurs nouveautés : **[page des versions](https://github.com/Motards14/txpix_f4gop/releases)**.
+
+## L'affiche de F5PTY
+
+Ivan **F5PTY** fait connaître TxPix et le propose aussi au téléchargement sur son site, rubrique Téléchargements. Merci à lui !
+
+<a href="docs/images/affiche_f5pty.jpg"><img src="docs/images/affiche_f5pty.jpg" width="520" alt="Affiche TxPix par F5PTY : fréquence de rendez-vous 7,058 MHz LSB"></a>
 
 ## Soutenir TxPix / Support TxPix
 
