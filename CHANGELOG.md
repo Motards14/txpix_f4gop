@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.3 — fenêtre « Message reçu » et Répondre
+- Fenêtre **Message reçu**, reprise d'HFImage : s'ouvre quand un correspondant envoie un message
+  (indicatif, heure locale et UTC, S/N, message en entier et sa traduction), ◀ ▶ pour les messages
+  de la session, cases « Ouvrir à chaque message reçu », « Bip », « Traduire » ; Copier, Fermer.
+  Elle clignote dans la barre des tâches sans prendre le clavier.
+- **Répondre…** : la fenêtre Envoi texte s'ouvre avec « F4EKQ de F4GOP : » déjà écrit, le curseur
+  à la suite (un message en cours d'écriture : TxPix demande avant de le remplacer).
+- Onglet Messages : clic droit sur un message reçu → « Répondre à F4EKQ ».
+
 ## Version 0.46.2 — messages en entier, gardés, et ouverts à la réception
 - Message reçu d'un correspondant : la fenêtre principale passe sur l'onglet **Messages** (si une
   image est en train d'arriver : 10 s après son affichage, pour ne pas la cacher).

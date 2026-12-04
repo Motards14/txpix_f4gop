@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.2"
+VERSION = "0.46.3"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1388,6 +1388,7 @@ class App(ctk.CTk):
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
                                      fg_color=C_CARD2, text_color=C_TEXT, wrap="word")   # 0.46.2 : en entier
         self.msgbox.pack(fill="both", expand=True, padx=6, pady=6)
+        self.msgbox._textbox.bind("<Button-3>", self._msgbox_menu)        # 0.46.3 : Répondre à…
         try:
             self.msgbox.tag_config("trad", foreground="#4f9dff")
         except Exception:
@@ -4575,6 +4576,7 @@ class App(ctk.CTk):
             return
         payload = hframe.encode_text(self.callsign(), text)
         sent = hframe.decode(payload)["text"]
+        self._last_sent_text = text
         self._message(self.callsign(), sent, mine=True)
         self.tabs.set("Messages")                 # 0.46.1 : on voit tout de suite le message parti
         iid = self.text_id(self.callsign(), sent)          # 0.44 : accusés de réception
@@ -4633,6 +4635,34 @@ class App(ctk.CTk):
         for iid, m in reversed(list(self.sent_msgs.items())):
             tv.insert("", "end", iid=str(iid), tags=("ok",) if m["acks"] else (),
                       values=(time.strftime("%H:%M", time.localtime(m["t"])), m["text"], self._msg_status(m)))
+
+    def msg_window(self):
+        """0.46.3 : fenêtre « Message reçu » (comme HFImage), créée une fois puis cachée / montrée."""
+        w = getattr(self, "_msg_win", None)
+        if w is None or not w.winfo_exists():
+            import msgwin
+            msgwin.set_colors(C_BG=C_BG, C_CARD=C_CARD, C_CARD2=C_CARD2, C_TEXT=C_TEXT, C_MUTED=C_MUTED,
+                              C_BORDER=C_BORDER)
+            w = self._msg_win = msgwin.MessageWindow(self)
+        return w
+
+    def reply_to(self, call, parent=None):
+        """0.46.3 : Répondre : Envoi texte avec « F4EKQ de F4GOP : »."""
+        import msgwin
+        msgwin.start_reply(self, hframe.file_call(call) if call else "", parent)
+
+    def _msgbox_menu(self, ev):
+        """0.46.3 : clic droit sur un message reçu de l'onglet Messages : y répondre."""
+        import re
+        tb = self.msgbox._textbox
+        line = tb.get("@%d,%d linestart" % (ev.x, ev.y), "@%d,%d lineend" % (ev.x, ev.y))
+        m = re.match(r"←\s+\S+(?:\s\S+)?\s+(\S+)\s", line)
+        if not m:
+            return
+        call = m.group(1)
+        mm = tk.Menu(self, tearoff=0)
+        mm.add_command(label=tr("Répondre à {0}").format(call), command=lambda: self.reply_to(call))
+        mm.tk_popup(ev.x_root, ev.y_root)
 
     def clear_messages(self):
         """0.46.1 : vide l'onglet Messages (après confirmation)."""
@@ -4698,7 +4728,7 @@ class App(ctk.CTk):
         w.minsize(560, 380)
         c = card(w, "Texte à envoyer (65 caractères au plus)", C_ACCENT)
         c.pack(padx=12, pady=(12, 6), fill="x")
-        box = ctk.CTkTextbox(c, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
+        box = self._txt_box = ctk.CTkTextbox(c, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
         box.pack(padx=12, pady=(6, 0), fill="x")
         box.insert("1.0", self.conf.get("msg", ""))
         cnt = ctk.CTkLabel(c, text="", text_color=C_MUTED, font=ctk.CTkFont(size=11))
@@ -4811,6 +4841,10 @@ class App(ctk.CTk):
         self.msgbox.see("end")
         if not mine:
             self._msg_tab()
+            try:
+                self.msg_window().add(call, text, snr)       # 0.46.3 : fenêtre « Message reçu »
+            except Exception as ex:
+                self.log("Fenêtre des messages : %s" % ex)
             self._rx_meta("Message de %s : %s" % (call, text[:40]))
             self.set_status("Message de %s : %s" % (call, text))
             self.log_station(call, "texte", snr, text)
@@ -4824,11 +4858,14 @@ class App(ctk.CTk):
             return
         target = lang.i18n.get_lang()
         translate.translate_async(text, target,
-                                  lambda res: res and self.ui(self._show_translation, target, res))
+                                  lambda res: res and self.ui(self._show_translation, target, res, text))
 
-    def _show_translation(self, target, res):
+    def _show_translation(self, target, res, text=None):
         out, src = res
         pair = "%s → %s" % ((src or "?").upper(), target.upper())
+        w = getattr(self, "_msg_win", None)
+        if text is not None and w is not None and w.winfo_exists():
+            w.set_translation(text, out, pair)               # 0.46.3
         e = dict(t=time.time(), kind="trad", text="%s (%s) : %s" % (tr("traduction"), pair, out))
         self._msg_render(e)
         self._msg_store(e)
