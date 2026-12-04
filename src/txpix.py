@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.1"
+VERSION = "0.46.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1386,8 +1386,15 @@ class App(ctk.CTk):
         ctk.CTkButton(mh, text="Effacer les messages", width=160, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self.clear_messages).pack(side="right")
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
-                                     fg_color=C_CARD2, text_color=C_TEXT)
+                                     fg_color=C_CARD2, text_color=C_TEXT, wrap="word")   # 0.46.2 : en entier
         self.msgbox.pack(fill="both", expand=True, padx=6, pady=6)
+        try:
+            self.msgbox.tag_config("trad", foreground="#4f9dff")
+        except Exception:
+            pass
+        for e in list(self.conf.get("msg_hist", []))[-200:]:     # 0.46.2 : messages des lancements précédents
+            self._msg_render(e)
+        self.msgbox.see("end")
         lt = self.tabs.tab("Log")
         lh = ctk.CTkFrame(lt, fg_color="transparent")
         lh.pack(fill="x", padx=6)
@@ -4556,6 +4563,13 @@ class App(ctk.CTk):
         text = " ".join((text or "").split())
         if not text or self.tx_busy:
             return
+        nb = len(text.encode("utf-8"))
+        if nb > hframe.TEXT_MAX:                  # 0.46.2 : avant, la fin était coupée sans rien dire
+            messagebox.showwarning("TxPix", tr("Message trop long : {0} octets pour {1} au plus.\n"
+                                               "Les lettres accentuées (é, è, à…) comptent pour 2.\n"
+                                               "Raccourcissez-le un peu.").format(nb, hframe.TEXT_MAX),
+                                   parent=getattr(self, "_txt_win", None) or self)
+            return
         if not self.callsign():
             messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
             return
@@ -4626,6 +4640,17 @@ class App(ctk.CTk):
             return
         if messagebox.askyesno("TxPix", tr("Effacer tous les messages de l'onglet Messages ?"), parent=self):
             self.msgbox.delete("1.0", "end")
+            self.conf["msg_hist"] = []
+            self.save_conf()
+
+    def _sent_msg_sel(self, _e=None):
+        sel = self.tv_sent.selection()
+        m = self.sent_msgs.get(int(sel[0])) if sel else None
+        try:
+            self.lb_sent_full.configure(text=("« %s »\n%s : %s" % (m["text"], tr("Reçu par"), self._msg_status(m)))
+                                        if m else "")
+        except (tk.TclError, AttributeError):
+            pass
 
     def _sent_msg_menu(self, ev):
         """0.46.1 : clic droit sur un message envoyé : le supprimer."""
@@ -4738,7 +4763,11 @@ class App(ctk.CTk):
         tv.pack(fill="both", expand=True)
         tv.bind("<Double-Button-1>", self._sent_msg_show)
         tv.bind("<Button-3>", self._sent_msg_menu)            # 0.46.1 : supprimer
+        tv.bind("<<TreeviewSelect>>", self._sent_msg_sel)     # 0.46.2 : en entier sous la liste
         tv.bind("<Button-2>", self._sent_msg_menu)
+        self.lb_sent_full = ctk.CTkLabel(sc, text="", justify="left", anchor="w", wraplength=680,
+                                         text_color=C_TEXT)                 # 0.46.2
+        self.lb_sent_full.pack(fill="x", padx=12, pady=(0, 4))
         fb = ctk.CTkFrame(sc, fg_color="transparent")                       # 0.46.1
         fb.pack(fill="x", padx=12, pady=(0, 8))
         ctk.CTkButton(fb, text="Tout effacer…", width=120, fg_color=C_CARD2, text_color=C_TEXT,
@@ -4748,12 +4777,40 @@ class App(ctk.CTk):
                      font=ctk.CTkFont(size=11), wraplength=560, justify="left").pack(side="left", anchor="w")
         self._fill_sent()
 
+    def _msg_render(self, e):
+        """0.46.2 : une ligne de l'onglet Messages (heure, ou date et heure si ce n'est pas aujourd'hui)."""
+        t = e.get("t") or time.time()
+        when = time.strftime("%H:%M:%S" if time.strftime("%Y%m%d", time.localtime(t)) == time.strftime("%Y%m%d")
+                             else "%d/%m %H:%M", time.localtime(t))
+        if e.get("kind") == "trad":
+            self.msgbox.insert("end", "   ↳ %s\n" % e.get("text", ""), "trad")
+            return
+        snr = e.get("snr")
+        self.msgbox.insert("end", ("→ " if e.get("mine") else "← ") + "%s  %-9s %s%s\n" % (
+            when, e.get("call", ""), e.get("text", ""), ("   (S/N %+.0f dB)" % snr) if snr is not None else ""))
+
+    def _msg_store(self, e):
+        h = self.conf.setdefault("msg_hist", [])
+        h.append(e)
+        del h[:-200]
+        self.save_conf()
+
+    def _msg_tab(self):
+        """0.46.2 : message reçu : onglet Messages ; si une image arrive, après son affichage (10 s)."""
+        if getattr(self, "_dl_count", 0) > 0:
+            self._msg_tab_wait = True
+            return
+        self._msg_tab_wait = False
+        self.tabs.set("Messages")
+        self.msgbox.see("end")
+
     def _message(self, call, text, mine=False, snr=None):
-        line = "%s  %-9s %s%s\n" % (time.strftime("%H:%M:%S"), call, text,
-                                   ("   (S/N %+.0f dB)" % snr) if snr is not None else "")
-        self.msgbox.insert("end", ("→ " if mine else "← ") + line)
+        e = dict(t=time.time(), call=call, text=text, mine=bool(mine), snr=snr)
+        self._msg_render(e)
+        self._msg_store(e)
         self.msgbox.see("end")
         if not mine:
+            self._msg_tab()
             self._rx_meta("Message de %s : %s" % (call, text[:40]))
             self.set_status("Message de %s : %s" % (call, text))
             self.log_station(call, "texte", snr, text)
@@ -4772,11 +4829,9 @@ class App(ctk.CTk):
     def _show_translation(self, target, res):
         out, src = res
         pair = "%s → %s" % ((src or "?").upper(), target.upper())
-        self.msgbox.insert("end", "   ↳ %s (%s) : %s\n" % (tr("traduction"), pair, out), "trad")
-        try:
-            self.msgbox.tag_config("trad", foreground="#4f9dff")
-        except Exception:
-            pass
+        e = dict(t=time.time(), kind="trad", text="%s (%s) : %s" % (tr("traduction"), pair, out))
+        self._msg_render(e)
+        self._msg_store(e)
         self.msgbox.see("end")
         self.log("%s (%s) : %s" % (tr("Traduction du message"), pair, out[:80]))
 
@@ -5347,6 +5402,15 @@ class App(ctk.CTk):
         raise RuntimeError(str(last))
 
     def _fetch(self, ann, local):
+        self._dl_count = getattr(self, "_dl_count", 0) + 1          # 0.46.2
+        try:
+            self._fetch2(ann, local)
+        finally:
+            self._dl_count -= 1
+            if getattr(self, "_msg_tab_wait", False) and self._dl_count == 0:
+                self.ui(self.after, 10000, self._msg_tab)
+
+    def _fetch2(self, ann, local):
         try:
             if local is not None:
                 data = local

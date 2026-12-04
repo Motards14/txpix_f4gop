@@ -1,5 +1,15 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.2 — messages en entier, gardés, et ouverts à la réception
+- Message reçu d'un correspondant : la fenêtre principale passe sur l'onglet **Messages** (si une
+  image est en train d'arriver : 10 s après son affichage, pour ne pas la cacher).
+- Onglet Messages : messages en entier (retour à la ligne), et gardés d'un lancement à l'autre
+  (les 200 derniers, avec la date s'ils ne sont pas du jour, traductions comprises).
+  « Effacer les messages » les efface pour de bon.
+- Fenêtre Envoi texte : le message choisi dans la liste s'affiche en entier dessous, avec qui l'a reçu.
+- Message trop long (plus de 65 octets ; les lettres accentuées comptent pour 2) : refusé avec une
+  explication. Avant, la fin était coupée sans rien dire.
+
 ## Version 0.46.1 — traductions et messages
 - Interface en anglais (et dans les 7 langues) : la fenêtre « Serveur hybride » (note, « Tester »,
   résultats du test), la fenêtre « Site web / Digi-Sites », l'onglet Simulation et un exemple de

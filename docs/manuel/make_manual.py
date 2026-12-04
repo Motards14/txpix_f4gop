@@ -607,17 +607,26 @@ def build(lang):
               "prochaine image.",
               "<b>Messages envoyés — reçus par</b> : les stations en TxPix 0.44 ou plus qui décodent votre message "
               "renvoient un <b>accusé par Internet</b> (✓ indicatif, report, heure). Double-clic : le message en entier.",
-              "À la réception, le message s'affiche dans l'onglet Messages ; avec « Traduire les messages reçus », il "
-              "est traduit dans la langue de votre TxPix (Google Traduction, puis MyMemory) : l'original reste, la "
-              "traduction en bleu dessous."],
+              "À l'envoi comme à la réception, l'onglet <b>Messages</b> s'ouvre et montre le message en entier (si "
+              "une image arrive, 10 s après son affichage). Avec « Traduire les messages reçus », il est traduit dans "
+              "la langue de votre TxPix (Google Traduction, puis MyMemory) : l'original reste, la traduction en bleu "
+              "dessous. Les 200 derniers messages restent d'un lancement à l'autre ; <b>Effacer les messages</b> les "
+              "efface.",
+              "Le message tient en 65 octets : les lettres accentuées comptent pour 2. Trop long, TxPix le refuse au "
+              "lieu de le couper. Dans la fenêtre Envoi texte, clic droit sur un message envoyé : <b>Supprimer ce "
+              "message</b> ; bouton <b>Tout effacer…</b>."],
              ["<b>Send Text</b>: 65 characters at most, ready-made <b>CQ</b> and <b>73</b> buttons. <b>Send text only</b> "
               "sends it straight away (GMSK frame); \"Include this text with the image\" adds it to the next picture.",
               "<b>Sent messages — received by</b>: stations running TxPix 0.44 or later that decode your message "
               "send back an <b>acknowledgement over the Internet</b> (✓ callsign, report, time). Double-click: the "
               "whole message.",
-              "On reception the message shows in the Messages tab; with \"Translate received messages\", it is "
-              "translated into your TxPix language (Google Translate, then MyMemory): the original stays, the "
-              "translation in blue below."]))
+              "When sending and when receiving, the <b>Messages</b> tab opens and shows the whole message (if a "
+              "picture is arriving, 10 s after it is shown). With \"Translate received messages\", it is translated "
+              "into your TxPix language (Google Translate, then MyMemory): the original stays, the translation in "
+              "blue below. The last 200 messages are kept from one start to the next; <b>Clear messages</b> deletes them.",
+              "A message holds 65 bytes: accented letters count as 2. If it is too long, TxPix refuses it instead of "
+              "cutting it. In the Send Text window, right-click a sent message: <b>Delete this message</b>; "
+              "<b>Clear all…</b> button."]))
 
     # ------------------------------------------------------------------ 10
     s.append(P(T("10. Site web / Digi-Sites", "10. Website / Digi-Sites"), "h1"))
