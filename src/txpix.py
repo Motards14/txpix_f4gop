@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.9"
+VERSION = "0.46.10"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -859,8 +859,8 @@ class App(ctk.CTk):
         self.title("TxPix F4GOP  v%s" % VERSION)
         self._set_icon()
         dmsg = self._setup_data_dir()             # 0.33 : Documents\TxPix ou dossier au choix
-        self.geometry(self.conf.get("win_geom") or "1330x1010")
-        self.minsize(1260, 940)
+        self.geometry(self._visible_geom(self.conf.get("win_geom") or "1330x1010"))
+        self.minsize(1100, 800)                   # 0.46.10 : avant 1260 x 940
         self.radio_cfg = self.conf["radio"]
         self.q = queue.Queue()
         self.tx_busy = False
@@ -951,6 +951,9 @@ class App(ctk.CTk):
         threading.Thread(target=self._rig_poll, daemon=True).start()
         self.after(100, self._poll)
         self.after(400, self._restore_layout)
+        if self.conf.get("win_zoomed"):           # 0.46.10 : plein écran retrouvé
+            self.after(300, self._zoom)
+        self.after(2500, self._watch_geom)        # après la mise en place (pas d'enregistrement au lancement)
         self._shape_buttons(self)
         if first_msg:
             self.log(first_msg)
@@ -1283,7 +1286,7 @@ class App(ctk.CTk):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)       # 0.33 : rangée 1 = bandeau de mise à jour
         # --- barre du haut
-        top = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=0, height=44)
+        top = self._topbar = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=0, height=44)
         top.grid(row=0, column=0, columnspan=3, sticky="ew")
         try:                                      # 0.46.8 : logo TxPix (fond transparent) à la place de (●) TxPix
             here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -2555,9 +2558,12 @@ class App(ctk.CTk):
         ctk.CTkSegmentedButton(g, values=[tr(x) for x in wfc], variable=self.v_wfc,
                                command=lambda v: (self.conf.update(wf_contrast=lang.back(v, wfc)), self.save_conf(),
                                                   self._draw_wf())).grid(row=12, column=1, sticky="w", padx=12)
-        ctk.CTkButton(g, text="Disposition d'origine", width=160, fg_color=C_CARD2, text_color=C_TEXT,
-                      hover_color=C_BORDER, command=self.reset_layout).grid(row=14, column=1, sticky="w",
-                                                                           padx=12, pady=6)
+        bl = ctk.CTkFrame(g, fg_color="transparent")
+        bl.grid(row=14, column=1, sticky="w", padx=12, pady=6)
+        ctk.CTkButton(bl, text="Disposition d'origine", width=160, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.reset_layout).pack(side="left")
+        ctk.CTkButton(bl, text="Enregistrer la disposition", width=180, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, command=self.save_layout_now).pack(side="left", padx=(8, 0))
         ctk.CTkSwitch(g, text="Traduire les messages reçus", variable=self.v_mtr,
                       command=lambda: (self.conf.update(msg_translate=bool(self.v_mtr.get())), self.save_conf())
                       ).grid(row=16, column=1, sticky="w", padx=12, pady=(0, 6))
@@ -6173,6 +6179,91 @@ class App(ctk.CTk):
             if p is not None:
                 p.configure(bg=col)
 
+    # ------------------------------------------- 0.46.10 : taille et place de la fenêtre gardées
+    @staticmethod
+    def _on_a_screen(x, y):
+        """Le point (x, y) est-il sur un écran branché ? (Windows : tous les écrans, positions négatives
+        comprises ; ailleurs : on fait confiance au gestionnaire de fenêtres)."""
+        if not sys.platform.startswith("win"):
+            return True
+        try:
+            import ctypes
+            from ctypes import wintypes
+            pt = wintypes.POINT(int(x), int(y))
+            return bool(ctypes.windll.user32.MonitorFromPoint(pt, 0))     # 0 : aucun écran
+        except Exception:
+            return True
+
+    def _visible_geom(self, geom):
+        """Taille et position enregistrées ; si la fenêtre était sur un écran débranché, on garde la
+        taille et Windows la place sur l'écran principal."""
+        import re
+        m = re.match(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)$", geom or "")
+        if not m:
+            return geom
+        w, h, x, y = int(m.group(1)), int(m.group(2)), int(m.group(3).replace("+-", "-")), int(m.group(4).replace("+-", "-"))
+        if self._on_a_screen(x + 120, y + 15):     # le haut de la fenêtre (barre de titre) est visible
+            return geom
+        return "%dx%d" % (w, h)
+
+    def _geom_changed(self, ev=None):
+        """Taille, place, plein écran ou séparateurs changés : enregistrés 2 s après."""
+        if ev is not None and ev.widget is not self:
+            return
+        if getattr(self, "_geom_job", None):
+            self.after_cancel(self._geom_job)
+        self._geom_job = self.after(2000, self._geom_save)
+
+    def _geom_save(self, quiet=True):
+        self._geom_job = None
+        try:
+            st = self.state()
+        except tk.TclError:
+            return
+        if st == "iconic":                        # réduite dans la barre des tâches : on ne touche à rien
+            return
+        zoomed = st == "zoomed"
+        if not zoomed:
+            self.conf["win_geom"] = self.geometry()
+        self.conf["win_zoomed"] = zoomed
+        self._save_layout()
+        self.save_conf()
+        if not quiet:
+            self.log(tr("Disposition enregistrée : {0}").format(self.conf.get("win_geom", "")) +
+                     (" (" + tr("plein écran") + ")" if zoomed else ""))
+
+    def _zoom(self):
+        try:
+            if sys.platform.startswith("win"):
+                self.state("zoomed")
+            else:
+                self.attributes("-zoomed", True)
+        except tk.TclError:
+            pass
+
+    def _fit_minsize(self):
+        """0.46.10 : largeur minimale selon la police et la langue : les titres des onglets doivent
+        tenir (police normale : environ 1100 ; Arial +2 gras : environ 1200)."""
+        try:
+            self.update_idletasks()
+            need = self.pmain.sash_coord(0)[0] + self.tabs._segmented_button.winfo_reqwidth() + 60
+            self.minsize(max(1100, min(int(need), self.winfo_screenwidth() - 40)), 800)
+        except (tk.TclError, AttributeError, IndexError):
+            pass
+
+    def _watch_geom(self):
+        self._fit_minsize()
+        self.bind("<Configure>", self._geom_changed, add="+")
+        for p in ("pmain", "ptop", "pleft", "plists"):           # séparateurs déplacés à la souris
+            w = getattr(self, p, None)
+            if w is not None:
+                w.bind("<ButtonRelease-1>", lambda e: self._geom_changed(), add="+")
+
+    def save_layout_now(self):
+        self._geom_save(quiet=False)
+        messagebox.showinfo("TxPix", tr("Taille, place et disposition de la fenêtre enregistrées.\n"
+                                        "Vous les retrouverez au prochain lancement."), parent=self)
+
     def _save_layout(self):
         try:
             x = self.pmain.sash_coord(0)[0]
@@ -6270,8 +6361,7 @@ class App(ctk.CTk):
         self.on_close()
 
     def on_close(self, destroy=True):
-        self._save_layout()
-        self.conf["win_geom"] = self.geometry()
+        self._geom_save()                         # 0.46.10 : sauf fenêtre réduite ; plein écran gardé à part
         self.stop_tx_flag.set()
         self.deco._keep_save()                    # logo et images du PC gardés pour la prochaine fois
         if self.rec_wav is not None:

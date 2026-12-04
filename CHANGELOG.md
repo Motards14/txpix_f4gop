@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.10 — taille de la fenêtre
+- Fenêtre plus petite possible : minimum environ 1100 × 800 (avant 1260 × 940), un peu plus avec
+  une grande police (Arial +2 gras : environ 1200), pour que les titres des onglets tiennent.
+- Taille, position, plein écran et séparateurs enregistrés tout seuls 2 s après chaque changement
+  (avant : seulement à la fermeture ; perdus après une mise à jour ou un arrêt du PC) et retrouvés
+  au lancement. Fenêtre sur un écran débranché : elle revient sur l'écran principal.
+- Réglages → Apparence : bouton « Enregistrer la disposition » (avec confirmation).
+
 ## Version 0.46.9 — S/N et écart de fréquence exacts
 - Écart de fréquence d'une annonce reçue : mesuré sur les bits décodés (avant : erreur de 5 à
   15 Hz). Banc : +40 → +40 Hz, -60 → -59 Hz, +90 → +90 Hz.
