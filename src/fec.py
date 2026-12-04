@@ -62,6 +62,8 @@ def viterbi_decode(soft):
         pm = np.maximum(c0, c1)
         if t & 31 == 31:
             pm -= pm.max()
+            if t & 255 == 255:
+                _yield()                 # 0.46.7 : laisse passer l'affichage (Windows)
     # retour arriere depuis l'etat 0 (queue)
     s = 0
     bits = np.empty(nsteps, dtype=np.int64)
@@ -112,12 +114,23 @@ def viterbi_decode3(soft):
         pm = np.maximum(c0, c1)
         if t & 31 == 31:
             pm -= pm.max()
+            if t & 255 == 255:
+                _yield()                 # 0.46.7 : laisse passer l'affichage (Windows)
     s = 0
     bits = np.empty(nsteps, dtype=np.int64)
     for t in range(nsteps - 1, -1, -1):
         bits[t] = s >> (K - 2)
         s = int(_PRED[s, int(dec[t, s])])
     return bits[: nsteps - (K - 1)]
+
+
+import time as _time
+
+
+def _yield():
+    """0.46.7 : rend la main aux autres fils (affichage) pendant un long décodage ; sous Windows,
+    un fil de calcul peut sinon garder Python plusieurs dizaines de ms."""
+    _time.sleep(0)
 
 
 _perm_cache = {}

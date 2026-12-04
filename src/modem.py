@@ -383,6 +383,7 @@ class StreamDemod:
             if agree < SYNC_MIN:
                 continue
             PROF["n_essais"] += 1
+            _time.sleep(0)                        # 0.46.7 : l'affichage passe entre deux essais
             soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud, nb), phi, both=True)
             payload = _decode_soft(soft, self.baud, nb)
             if payload is None:                   # 0.45.1 : l'ancienne échelle, un peu meilleure

@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.7 — le décodeur laisse passer l'affichage
+- Pendant ses essais de décodage (environ 3 par seconde dans le bruit), le décodeur rend la main
+  à l'affichage entre deux essais et toutes les 256 étapes du décodage. Sous Windows, un essai
+  pouvait faire attendre l'affichage (pire retard des clics 86 ms chez F4GOP, décodeur en marche).
+
 ## Version 0.46.6 — plus d'à-coups toutes les 2 secondes
 - Avec un poste relié, TxPix redessinait toutes les 2 s tous les boutons de la grille et les
   pastilles d'état, même sans changement (75 ms chez F4GOP avec le thème Néon et les boutons en
