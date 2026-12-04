@@ -59,6 +59,12 @@ Merci ! / Thank you! — 73, Denis F4GOP
 - Cartes son sans doublons (MME, conseillé pour les Kenwood), **Tester la sortie (1 kHz)**.
 - Dossier de travail au choix, interface en **7 langues** (FR, EN, DE, ES, IT, ZH, RU), mode d'emploi PDF intégré.
 
+### TxPix et HFImage ensemble
+
+Les deux programmes tournent en même temps sur le même poste : HFImage garde le port CAT et le partage (Réglages → Poste → « Partager le poste », port 4532), TxPix passe par lui tout seul (fréquence, S-mètre, émission). Ici, TxPix en haut et HFImage en bas, sur 7,058 MHz.
+
+<a href="docs/images/txpix_et_hfimage.jpg"><img src="docs/images/txpix_et_hfimage.jpg" width="640" alt="TxPix et HFImage ouverts en même temps, le poste partagé par le CAT"></a>
+
 | | |
 |---|---|
 | ![Carte des Rx OK](docs/images/carte_rxok.jpg) | ![Sites des stations](docs/images/sites_stations.jpg) |
