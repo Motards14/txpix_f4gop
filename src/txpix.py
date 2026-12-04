@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.7"
+VERSION = "0.46.8"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1279,10 +1279,16 @@ class App(ctk.CTk):
         # --- barre du haut
         top = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=0, height=44)
         top.grid(row=0, column=0, columnspan=3, sticky="ew")
-        self._imgs["logo"] = ctk.CTkImage(draw_logo(56, C_ACCENT[0]), draw_logo(56, C_ACCENT[1]), size=(28, 28))
-        ctk.CTkLabel(top, text="  TxPix", image=self._imgs["logo"], compound="left",
-                     font=ctk.CTkFont(size=20, weight="bold"),
-                     text_color=C_ACCENT).pack(side="left", padx=(14, 8), pady=6)
+        try:                                      # 0.46.8 : logo TxPix (fond transparent) à la place de (●) TxPix
+            here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+            lg = Image.open(os.path.join(here, "logo_txpix.png")).convert("RGBA")
+            self._imgs["logo"] = ctk.CTkImage(lg, lg, size=(int(40 * lg.width / lg.height), 40))
+            ctk.CTkLabel(top, text="", image=self._imgs["logo"]).pack(side="left", padx=(10, 4), pady=2)
+        except Exception:
+            self._imgs["logo"] = ctk.CTkImage(draw_logo(56, C_ACCENT[0]), draw_logo(56, C_ACCENT[1]), size=(28, 28))
+            ctk.CTkLabel(top, text="  TxPix", image=self._imgs["logo"], compound="left",
+                         font=ctk.CTkFont(size=20, weight="bold"),
+                         text_color=C_ACCENT).pack(side="left", padx=(14, 8), pady=6)
         self.lb_call = ctk.CTkLabel(top, text="", font=ctk.CTkFont(size=14), text_color=C_MUTED)
         self.lb_call.pack(side="left", padx=6)
         # --- afficheur de fréquence (comme un transceiver)

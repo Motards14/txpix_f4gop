@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.8 — nouveau logo
+- Nouvelle icône : le logo TxPix de F4GOP (antenne, Terre, image), à toutes les tailles
+  (programme, fenêtres, barre des tâches, Alt+Tab, menu Linux), un peu plus net en petit.
+- En haut de la fenêtre, le logo (fond transparent) remplace « (●) TxPix », avec l'indicatif à côté.
+- README : le nouveau logo à côté du titre.
+
 ## Version 0.46.7 — le décodeur laisse passer l'affichage
 - Pendant ses essais de décodage (environ 3 par seconde dans le bruit), le décodeur rend la main
   à l'affichage entre deux essais et toutes les 256 étapes du décodage. Sous Windows, un essai
