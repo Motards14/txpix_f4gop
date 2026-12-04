@@ -16,7 +16,7 @@ from dsp import Fir, firwin, maximum_filter1d   # 0.34 : numpy seul (plus de sci
 import zlib
 
 from fec import (conv_encode, viterbi_decode, interleave, deinterleave, whiten,
-                 bytes_to_bits, bits_to_bytes, K)
+                 bytes_to_bits, bits_to_bytes, K, conv_encode3, viterbi_decode3)
 
 CRC_BYTES = 4                 # CRC-32 : evite les fausses trames dans le bruit
 
@@ -40,20 +40,32 @@ SYNC_BITS = np.array([(SYNC_WORD >> (31 - i)) & 1 for i in range(32)], dtype=np.
 SYNC_NRZ = 2.0 * SYNC_BITS - 1.0
 NSYNC = len(SYNC_BITS)
 
+# TxPix 0.46 : trame courte de 56 octets, code de taux 1/3 (environ 2 dB de mieux dans le bruit
+# que la trame de 80 octets au taux 1/2) et son propre mot de synchro, très différent du premier :
+# le récepteur sait tout de suite quelle trame il a devant lui. La trame de 80 octets reste émise
+# quand le contenu ne tient pas dans 56 (lien très long, texte long) et reste toujours décodée.
+FRAME3_BYTES = 56
+SYNC3_WORD = 0x2A5D1B61
+SYNC3_BITS = np.array([(SYNC3_WORD >> (31 - i)) & 1 for i in range(32)], dtype=np.int64)
+SYNC3_NRZ = 2.0 * SYNC3_BITS - 1.0
+FRAME_SIZES = (FRAME3_BYTES, 80)
+
 PREAMBLE_SYMBOLS = 24         # bits pseudo-aleatoires apres la trille
 TAIL_SYMBOLS = 8
 
 
-def coded_bits(baud):
-    return 2 * ((FRAME_BYTES[baud] + CRC_BYTES) * 8 + K - 1)
+def coded_bits(baud, nb=None):
+    nb = nb or FRAME_BYTES[baud]
+    rate = 3 if nb == FRAME3_BYTES else 2
+    return rate * ((nb + CRC_BYTES) * 8 + K - 1)
 
 
-def frame_symbols(baud):
-    return NSYNC + coded_bits(baud)
+def frame_symbols(baud, nb=None):
+    return NSYNC + coded_bits(baud, nb)
 
 
-def frame_seconds(baud):
-    return frame_symbols(baud) / baud
+def frame_seconds(baud, nb=None):
+    return frame_symbols(baud, nb) / baud
 
 
 def net_rate(baud, data_overhead=3):
@@ -77,16 +89,18 @@ def _gauss_taps(sps):
 
 
 def encode_frame(payload: bytes, baud):
-    nb = FRAME_BYTES[baud]
-    if len(payload) != nb:
-        raise ValueError("une trame a %d bauds contient %d octets" % (baud, nb))
+    nb = len(payload)
+    if nb not in (FRAME_BYTES[baud], FRAME3_BYTES):
+        raise ValueError("une trame contient %d ou %d octets" % (FRAME3_BYTES, FRAME_BYTES[baud]))
     data = payload + _crc(payload)
     bits = whiten(bytes_to_bits(data))
+    if nb == FRAME3_BYTES:
+        return np.concatenate([SYNC3_BITS, interleave(conv_encode3(bits))])
     coded = interleave(conv_encode(bits))
     return np.concatenate([SYNC_BITS, coded])
 
 
-TRILL_SYMBOLS = 276           # 1,1 s de « trille » au début, comme EZ Pix
+TRILL_SYMBOLS = 100           # 0.46 : 0,4 s de « trille » au début (avant : 1,1 s, comme EZ Pix)
 
 
 def transmission_bits(payloads, baud):
@@ -194,12 +208,15 @@ def _afc_phase(d):
     return np.angle(-np.sum(d ** 2 / (np.abs(d) + 1e-12))) / 2
 
 
-def _decode_soft(soft, baud):
+def _decode_soft(soft, baud, nb=None):
+    nb = nb or FRAME_BYTES[baud]
     coded = soft[NSYNC:]
     coded = np.clip(coded / (np.mean(np.abs(coded)) + 1e-12), -4, 4)
-    bits = viterbi_decode(deinterleave(coded))
+    if nb == FRAME3_BYTES:
+        bits = viterbi_decode3(deinterleave(coded))
+    else:
+        bits = viterbi_decode(deinterleave(coded))
     data = bits_to_bytes(whiten(bits))
-    nb = FRAME_BYTES[baud]
     payload, rx_crc = data[:nb], data[nb:nb + CRC_BYTES]
     return payload if _crc(payload) == rx_crc else None
 
@@ -242,12 +259,12 @@ class _Channel:
         self.buf = np.zeros(0, complex)
         self.base = 0             # indice absolu du premier echantillon de buf
         self.searched = 0         # indice absolu jusqu'ou la synchro a ete cherchee
-        self.flen = frame_symbols(baud) * SPS_RX
+        self.flen = max(frame_symbols(baud, n) for n in FRAME_SIZES) * SPS_RX
         self.failed = []          # 0.45.1 : copies ratées récentes (position absolue, soft)
 
 
 # TxPix 0.44.7 : part minimale du mot de synchro reconnue avant un décodage complet
-SYNC_MIN = 0.75
+SYNC_MIN = 0.78          # 0.46 : 25 bits sur 32 (avant 24) : 2,5 fois moins d'essais dans le bruit
 # mot de synchro presque parfait : une vraie trame est là (bruit seul : 0,88 au plus sur le banc)
 SYNC_STRONG = 0.94
 
@@ -292,26 +309,26 @@ class StreamDemod:
         n = int((seconds or 1.0 + 20.0 / self.baud) * FS)
         return self.feed(np.zeros(n))
 
-    def _combine(self, ch, pos, soft):
+    def _combine(self, ch, pos, soft, nb):
         """TxPix 0.45.1 : annonce répétée (2× ou 3×) dont aucune copie ne passe seule : les copies
         sont émises l'une après l'autre, exactement une trame d'écart ; on additionne leurs valeurs
         souples (la précédente, puis les deux précédentes) avant le décodage.
         Banc, bruit seul à -7 dB : 0 -> 16 annonces sur 20 en 2×, 0 -> 20 en 3×."""
-        step = frame_symbols(self.baud) * SPS_RX
+        step = frame_symbols(self.baud, nb) * SPS_RX
         tol = 2 * SPS_RX
-        prev = [(pos - p, sf) for p, sf in ch.failed if pos - p > step - tol]
+        prev = [(pos - p, sf) for p, sf, n in ch.failed if n == nb and pos - p > step - tol]
         one = [sf for dp, sf in prev if abs(dp - step) <= tol]
         two = [sf for dp, sf in prev if abs(dp - 2 * step) <= 2 * tol]
         payload = None
         for sf in one:
-            payload = _decode_soft(soft + sf, self.baud)
+            payload = _decode_soft(soft + sf, self.baud, nb)
             if payload is not None:
                 break
         if payload is None and one and two:
-            payload = _decode_soft(soft + one[0] + two[0], self.baud)
+            payload = _decode_soft(soft + one[0] + two[0], self.baud, nb)
         if payload is not None:
             PROF["n_combinées"] = PROF.get("n_combinées", 0) + 1
-        ch.failed = [(p, sf) for p, sf in ch.failed if pos - p < 2 * step + 4 * tol][-12:] + [(pos, soft)]
+        ch.failed = [(p, sf, n) for p, sf, n in ch.failed if pos - p < 2 * step + 4 * tol][-60:] + [(pos, soft, nb)]
         return payload
 
     def _search(self, ch, off):
@@ -329,43 +346,49 @@ class StreamDemod:
         phi_c = _afc_phase(d[lo: hi + flen])
         s = (d * np.exp(-1j * phi_c)).imag
         L = hi - lo + 1
-        num = np.zeros(L)
-        den = np.zeros(L)
-        for k in range(NSYNC):
-            seg = s[lo + k * sps: lo + k * sps + L]
-            num += SYNC_NRZ[k] * seg
-            den += np.abs(seg)
-        corr = num / (den + 1e-9)
-        if len(corr) and corr.max() > 0.6:        # mot de synchro vu (voyant « Sync »)
-            import time as _t
-            self.last_sync = _t.time()
-        locmax = corr == maximum_filter1d(corr, size=16 * sps + 1)
-        cand = np.where(locmax & (corr > self.threshold))[0]
-        cand = cand[np.argsort(-corr[cand])][: 4 * (L // flen + 1)]
+        # 0.46 : les deux mots de synchro (trame courte de 56 octets, trame de 80 octets)
+        cands = []
+        for nb, ref in ((FRAME3_BYTES, SYNC3_NRZ), (FRAME_BYTES[self.baud], SYNC_NRZ)):
+            num = np.zeros(L)
+            den = np.zeros(L)
+            for k in range(NSYNC):
+                seg = s[lo + k * sps: lo + k * sps + L]
+                num += ref[k] * seg
+                den += np.abs(seg)
+            corr = num / (den + 1e-9)
+            if len(corr) and corr.max() > 0.6:    # mot de synchro vu (voyant « Sync »)
+                import time as _t
+                self.last_sync = _t.time()
+            locmax = corr == maximum_filter1d(corr, size=16 * sps + 1)
+            cand = np.where(locmax & (corr > self.threshold))[0]
+            cand = cand[np.argsort(-corr[cand])][: 4 * (L // flen + 1)]
+            cands += [(float(corr[c]), int(c), nb, ref) for c in cand]
+        cands.sort(key=lambda t: -t[0])
         results, taken = [], []
         t_try = _time.perf_counter()
         PROF["recherche"] += t_try - t_search
-        for c in cand:
+        for cval, c, nb, ref in cands:
             n0 = lo + c
-            if any(abs(n0 - p) < flen - 8 * sps for p in taken):
+            fl = frame_symbols(self.baud, nb) * sps
+            if any(abs(n0 - p) < fl - 8 * sps for p in taken):
                 continue
-            phi = _afc_phase(d[n0:n0 + flen])
+            phi = _afc_phase(d[n0:n0 + fl])
             # TxPix 0.44.7 : le mot de synchro d'abord (32 symboles, sans suivi d'horloge : identique
             # au début de la trame complète) ; décodage complet seulement s'il ressemble au bon.
             # Banc : même sensibilité de -8 à -4 dB, 15 fois moins de décodages dans le bruit.
             sync = _sample_with_tracking(d, n0, NSYNC, phi)
-            agree = np.mean(np.sign(sync) == SYNC_NRZ)
+            agree = np.mean(np.sign(sync) == ref)
             if agree >= SYNC_STRONG:
                 self.last_strong = _time.time()  # vraie trame très probable (« Attendre fréquence libre »)
             if agree < SYNC_MIN:
                 continue
             PROF["n_essais"] += 1
-            soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi, both=True)
-            payload = _decode_soft(soft, self.baud)
+            soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud, nb), phi, both=True)
+            payload = _decode_soft(soft, self.baud, nb)
             if payload is None:                   # 0.45.1 : l'ancienne échelle, un peu meilleure
-                payload = _decode_soft(win, self.baud)      # parfois dans le bruit sans fading
+                payload = _decode_soft(win, self.baud, nb)  # parfois dans le bruit sans fading
             if payload is None:
-                payload = self._combine(ch, ch.base + n0, soft)
+                payload = self._combine(ch, ch.base + n0, soft, nb)
             if payload is None:
                 continue
             PROF["n_trames"] += 1
@@ -374,7 +397,8 @@ class StreamDemod:
                 "payload": payload,
                 "time": (ch.base + n0) / (SPS_RX * self.baud),
                 "freq_offset": off + phi * self.baud / (2 * np.pi),
-                "corr": float(corr[c]),
+                "corr": cval,
+                "seconds": frame_seconds(self.baud, nb),
             })
         PROF["essais"] += _time.perf_counter() - t_try
         ch.searched = last_start + 1

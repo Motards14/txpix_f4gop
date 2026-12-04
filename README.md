@@ -3,7 +3,7 @@
 # <img src="docs/images/icone.png" width="64" align="center"> TxPix F4GOP
 
 **Images HF en mode hybride, façon EZ Pix : l'image passe par Internet, une courte trame GMSK l'annonce sur l'air.**
-Programme de F4GOP (Denis, IN98QR) pour Windows et Linux : vous déposez votre image sur votre site, TxPix l'annonce en 6,8 s sur la fréquence avec un signal étroit de 260 Hz, et les stations qui décodent l'annonce téléchargent l'image, la vérifient et vous renvoient un **Rx OK**.
+Programme de F4GOP (Denis, IN98QR) pour Windows et Linux : vous déposez votre image sur votre site, TxPix l'annonce en 6,5 s sur la fréquence avec un signal étroit de 260 Hz, et les stations qui décodent l'annonce téléchargent l'image, la vérifient et vous renvoient un **Rx OK**.
 
 ![Fenêtre principale](docs/images/fenetre_principale.jpg)
 
@@ -37,7 +37,7 @@ Merci ! / Thank you! — 73, Denis F4GOP
 ## Ce que fait le programme
 
 ### Images
-- **Mode hybride** : l'image est déposée par FTP sur votre site et vérifiée par son lien public, puis une trame **GMSK de 6,8 s** part sur l'air (250 bauds, 1500 Hz, environ **260 Hz de large**, trille façon EZ Pix) : indicatif, taille, CRC32, date, dossier de l'image et locator.
+- **Mode hybride** : l'image est déposée par FTP sur votre site et vérifiée par son lien public, puis une trame **GMSK de 6,5 s** part sur l'air (250 bauds, 1500 Hz, environ **260 Hz de large**, courte trille façon EZ Pix ; depuis la 0.46, code correcteur renforcé : environ 2 dB de mieux) : indicatif, taille, CRC32, date, dossier de l'image et locator.
 - Images **de toute taille**, GIF animés compris : la radio ne transporte que l'annonce.
 - À la réception, l'image est téléchargée et **vérifiée** (taille + CRC32) : c'est exactement l'image envoyée, ou rien.
 - **Rx OK** renvoyé à l'émetteur par Internet, et aussi par radio si vous le voulez.
@@ -136,4 +136,4 @@ F4GOP — Denis — f4gop.denis@gmail.com
 
 ---
 
-*English: TxPix F4GOP is a free program for Windows and Linux that sends HF pictures in hybrid mode, EZ Pix-style: the picture is uploaded by FTP to your web site and checked through its public link, then a short GMSK frame (6.8 s, 250 Bd, 1500 Hz, about 260 Hz wide) announces it on the air. Receiving stations decode the frame, download the picture, check it (size + CRC32) and send back a "Rx OK" over the Internet. Features include an animated Rx OK map (pasteable as an animated GIF), an online station list over MQTT, "Station sites" (each station's last received picture), text messages with automatic translation, a QRM cutter, "wait for clear frequency", CAT control like WSJT-X (Kenwood direct, Hamlib, OmniRig, FLRig, TCI) with automatic DATA mode, rig sharing with HFImage, and automatic updates. Download the file for your system from the table above, unzip the `TxPix_F4GOP` folder anywhere (not in `Program Files`) and run `TxPix_F4GOP`. The interface is available in English (Settings → Appearance → Language); English manual: ⚙ → User manual (PDF).*
+*English: TxPix F4GOP is a free program for Windows and Linux that sends HF pictures in hybrid mode, EZ Pix-style: the picture is uploaded by FTP to your web site and checked through its public link, then a short GMSK frame (6.5 s, 250 Bd, 1500 Hz, about 260 Hz wide) announces it on the air. Receiving stations decode the frame, download the picture, check it (size + CRC32) and send back a "Rx OK" over the Internet. Features include an animated Rx OK map (pasteable as an animated GIF), an online station list over MQTT, "Station sites" (each station's last received picture), text messages with automatic translation, a QRM cutter, "wait for clear frequency", CAT control like WSJT-X (Kenwood direct, Hamlib, OmniRig, FLRig, TCI) with automatic DATA mode, rig sharing with HFImage, and automatic updates. Download the file for your system from the table above, unzip the `TxPix_F4GOP` folder anywhere (not in `Program Files`) and run `TxPix_F4GOP`. The interface is available in English (Settings → Appearance → Language); English manual: ⚙ → User manual (PDF).*

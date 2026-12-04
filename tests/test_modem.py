@@ -70,8 +70,53 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestTrameCourte(unittest.TestCase):
+    """TxPix 0.46 : trame courte (56 octets, taux 1/3) et trame de 80 octets toujours décodée."""
+
+    def _rx(self, pl, snr, seed=3):
+        import numpy as np
+        import modem as M
+        tx = M.TxStream(M.transmission_bits([pl], M.BAUD), M.BAUD, 1500.0, fs=M.FS, amplitude=0.3)
+        sig = np.asarray(tx.read(tx.remaining())).ravel()
+        sigma = np.sqrt(np.mean(sig ** 2) / 10 ** (snr / 10) * (M.FS / 2) / 2500)
+        x = np.concatenate([np.zeros(M.FS), sig, np.zeros(2 * M.FS)])
+        x = x + np.random.default_rng(seed).normal(0, sigma, len(x))
+        d = M.StreamDemod(M.BAUD, 1500.0)
+        out = []
+        for i in range(0, len(x), M.FS // 10):
+            out += d.feed(x[i:i + M.FS // 10])
+        return [o["payload"] for o in out]
+
+    def test_formats(self):
+        import hframe as H
+        p = H.encode("F4GOP/P", 123456, 0xDEADBEEF, "https://www.qsl.net/m7wuv/hfimage/txpix/", 1764680000,
+                     "png", "IN98QR")
+        self.assertEqual(len(p), 56)
+        d = H.decode(p)
+        self.assertEqual((d["callsign"], d["size"], d["crc"], d["loc"]), ("F4GOP/P", 123456, 0xDEADBEEF, "IN98QR"))
+        self.assertTrue(d["url"].startswith("https://www.qsl.net/m7wuv/hfimage/txpix/F4GOPP_"))
+        self.assertEqual(len(H.encode("F4GOP", 1, 2, "https://ftp.example.com/~user/public_html/x/", 0, "jpg")), 80)
+        ok = H.decode(H.encode_rxok("M0GRY", "F4GOP", 77, -7, "IO91WM"))
+        self.assertEqual((ok["from"], ok["to"], ok["crc"], ok["snr"], ok["loc"]), ("M0GRY", "F4GOP", 77, -7, "IO91WM"))
+        self.assertEqual(H.decode(H.encode_text("F4GOP", "CQ de F4GOP"))["text"], "CQ de F4GOP")
+        long_txt = "x" * 60
+        p = H.encode_text("F4GOP", long_txt)
+        self.assertEqual((len(p), H.decode(p)["text"]), (80, long_txt))
+
+    def test_courte_faible(self):
+        import hframe as H
+        pl = H.encode("M7WUV", 1, 2, "https://x.org/t/", 1764680000, "jpg", "IO92")
+        self.assertIn(pl, self._rx(pl, -6))      # trame de 80 octets : 15 fois sur 40 à -6 dB
+
+    def test_ancienne_trame(self):
+        import hframe as H
+        pl = H.encode("M7WUV", 1, 2, "https://ftp.example.com/~user/public_html/x/", 1764680000, "jpg", "IO92")
+        self.assertEqual(len(pl), 80)
+        self.assertIn(pl, self._rx(pl, -3))
+
+
 class TestCombinaison(unittest.TestCase):
-    """TxPix 0.45.1 : annonce 3× à -7 dB : aucune copie seule ne passe, les copies additionnées oui."""
+    """TxPix 0.45.1 : annonce 3× (0.46 : trame courte, -8,5 dB) : les copies additionnées passent."""
 
     def test_trois_copies(self):
         import numpy as np
@@ -80,9 +125,9 @@ class TestCombinaison(unittest.TestCase):
         pl = hframe.encode("M7WUV", 123456, 0x1234ABCD, "https://x.org/t/", 1764680000, "jpg", "IO92")
         tx = M.TxStream(M.transmission_bits([pl] * 3, M.BAUD), M.BAUD, 1500.0, fs=M.FS, amplitude=0.3)
         sig = np.asarray(tx.read(tx.remaining())).ravel()
-        sigma = np.sqrt(np.mean(sig ** 2) / 10 ** (-7.5 / 10) * (M.FS / 2) / 2500)
+        sigma = np.sqrt(np.mean(sig ** 2) / 10 ** (-8.5 / 10) * (M.FS / 2) / 2500)
         x = np.concatenate([np.zeros(M.FS), sig, np.zeros(2 * M.FS)])
-        x = x + np.random.default_rng(7).normal(0, sigma, len(x))
+        x = x + np.random.default_rng(8).normal(0, sigma, len(x))
         c0 = M.PROF.get("n_combinées", 0)
         d = M.StreamDemod(M.BAUD, 1500.0)
         out = []

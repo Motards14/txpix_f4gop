@@ -33,6 +33,15 @@ Trame « texte » (court message : CQ, 73, texte libre) :
     4-13  indicatif de l'emetteur
     14    longueur du texte (octets UTF-8)
     15-   texte (65 octets au plus)
+
+TxPix 0.46 : trames courtes de 56 octets (code de taux 1/3, mot de synchro à part), émises dès
+que le contenu y tient ; sinon la trame de 80 octets ci-dessus. Indicatif sur 7 octets (10
+caractères parmi A-Z 0-9 /).
+  Image  : 0 = 0xB1 ; 1 options (bits 0-2 comme ci-dessus, bits 4-6 type de fichier) ; 2-5 taille ;
+           6-9 CRC32 ; 10-16 indicatif ; 17-20 date ; 21-24 locator ; 25 longueur du lien ;
+           26-55 lien (30 octets au plus)
+  Rx OK  : 0 = 0xB2 ; 1-4 CRC32 ; 5-11 qui a reçu ; 12-18 l'émetteur ; 19 S/N ; 20-23 locator
+  Texte  : 0 = 0xB3 ; 1-7 indicatif ; 8 longueur ; 9-55 texte (47 octets au plus)
 """
 import time
 import zlib
@@ -49,6 +58,71 @@ HDR = 28
 LOC_AT = FRAME - 4                       # locator de l'emetteur, a la fin de la trame d'image
 URL_MAX = LOC_AT - HDR
 EXTS = ["jpg", "png", "gif", "webp", "bmp", "tif"]
+
+
+FRAME3 = modem.FRAME3_BYTES            # 0.46 : 56 octets
+T3_IMG, T3_OK, T3_TXT = 0xB1, 0xB2, 0xB3
+URL3_MAX = FRAME3 - 26
+TEXT3_MAX = FRAME3 - 9
+_CALLSET = "\0ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/"
+
+
+# 0.46 : morceaux fréquents des liens, remplacés par un octet (1 à 31 : jamais dans une adresse)
+URL_TOKENS = ("www.qsl.net/", "qsl.net/", "hfimage/", "txpix/", ".free.fr/", "www.", ".com/", ".fr/",
+              ".net/", ".org/", ".de/", ".co.uk/", "images/", "radio", "ham", "github.io/", ".it/", ".es/")
+
+
+def _pack_url3(url):
+    """Lien -> (octets, options) pour la trame courte : https:// / http:// retirés (bits 1-2),
+    morceaux fréquents en un octet (bit 3), puis deflate si plus court (bit 0)."""
+    flags = 0
+    u = url.strip()
+    if u.lower().startswith("https://"):
+        u, flags = u[8:], 2
+    elif u.lower().startswith("http://"):
+        u, flags = u[7:], 4
+    raw = u.encode("utf-8")
+    tok = raw
+    for i, t in enumerate(URL_TOKENS):
+        tok = tok.replace(t.encode(), bytes([i + 1]))
+    if len(tok) < len(raw):
+        raw, flags = tok, flags | 8
+    z = zlib.compress(raw, 9)[2:-4]
+    if len(z) < len(raw):
+        raw, flags = z, flags | 1
+    return raw, flags
+
+
+def _unpack_url3(raw, flags):
+    if flags & 1:
+        raw = zlib.decompress(raw, -15)
+    if flags & 8:
+        for i, t in enumerate(URL_TOKENS):
+            raw = raw.replace(bytes([i + 1]), t.encode())
+    base = raw.decode("utf-8", "replace")
+    if flags & 2:
+        base = "https://" + base
+    elif flags & 4:
+        base = "http://" + base
+    return base
+
+
+def pack_call7(call):
+    """Indicatif (10 caractères au plus, A-Z 0-9 /) -> 7 octets."""
+    c = "".join(ch for ch in (call or "").upper().strip() if ch in _CALLSET[1:])[:10]
+    v = 0
+    for ch in c.ljust(10, "\0"):
+        v = v * len(_CALLSET) + _CALLSET.index(ch)
+    return v.to_bytes(7, "big")
+
+
+def unpack_call7(raw):
+    v = int.from_bytes(raw, "big")
+    out = []
+    for _ in range(10):
+        v, r = divmod(v, len(_CALLSET))
+        out.append(_CALLSET[r])
+    return "".join(reversed(out)).rstrip("\0").replace("\0", "")
 
 
 class FrameError(ValueError):
@@ -135,6 +209,14 @@ def url_fits(base_url):
 
 
 def encode(callsign: str, size: int, crc: int, base_url: str, stamp: int, ext: str, loc: str = "") -> bytes:
+    e = EXTS.index(ext) if ext in EXTS else 0
+    raw3, flags3 = _pack_url3(base_url.rstrip("/") + "/")
+    if len(raw3) <= URL3_MAX and size < 1 << 32:          # 0.46 : trame courte
+        raw, flags = raw3, flags3
+        body = (bytes([T3_IMG, flags | (e << 4)]) + size.to_bytes(4, "big") +
+                (crc & 0xFFFFFFFF).to_bytes(4, "big") + pack_call7(callsign) + int(stamp).to_bytes(4, "big") +
+                pack_locator(loc) + bytes([len(raw)]) + raw)
+        return body.ljust(FRAME3, b"\0")
     raw, flags = _pack_url(base_url.rstrip("/") + "/")
     if len(raw) > URL_MAX:
         raise FrameError("lien du dossier trop long pour la trame (%d octets, maximum %d) : "
@@ -153,6 +235,10 @@ def _call10(c):
 
 def encode_rxok(my_call: str, to_call: str, crc: int, snr, loc: str = "") -> bytes:
     s = 0 if snr is None else max(-60, min(60, int(round(snr))))
+    if True:                                             # 0.46 : toujours en trame courte
+        body = (bytes([T3_OK]) + (crc & 0xFFFFFFFF).to_bytes(4, "big") + pack_call7(my_call) +
+                pack_call7(to_call) + (s & 0xFF).to_bytes(1, "big") + pack_locator(loc))
+        return body.ljust(FRAME3, b"\0")
     body = (MAGIC_OK + bytes([VERSION, 0]) + (crc & 0xFFFFFFFF).to_bytes(4, "big") +
             _call10(my_call) + _call10(to_call) + (s & 0xFF).to_bytes(1, "big") + pack_locator(loc))
     return body.ljust(FRAME, b"\0")
@@ -166,11 +252,39 @@ def encode_text(my_call: str, text: str) -> bytes:
             break
         except UnicodeDecodeError:
             raw = raw[:-1]
+    if len(raw) <= TEXT3_MAX:                            # 0.46 : trame courte
+        body = bytes([T3_TXT]) + pack_call7(my_call) + bytes([len(raw)]) + raw
+        return body.ljust(FRAME3, b"\0")
     body = MAGIC_TXT + bytes([VERSION, 0]) + _call10(my_call) + bytes([len(raw)]) + raw
     return body.ljust(FRAME, b"\0")
 
 
+def _decode3(p):
+    t = p[0]
+    if t == T3_TXT:
+        n = min(p[8], TEXT3_MAX)
+        return {"type": "text", "from": unpack_call7(p[1:8]), "text": p[9:9 + n].decode("utf-8", "replace")}
+    if t == T3_OK:
+        sn = p[19] - 256 if p[19] > 127 else p[19]
+        return {"type": "rxok", "crc": int.from_bytes(p[1:5], "big"), "from": unpack_call7(p[5:12]),
+                "to": unpack_call7(p[12:19]), "snr": sn, "loc": unpack_locator(p[20:24])}
+    if t != T3_IMG:
+        raise FrameError("trame inconnue")
+    flags = p[1] & 0x0F
+    e = (p[1] >> 4) & 0x07
+    n = min(p[25], URL3_MAX)
+    base = _unpack_url3(p[26:26 + n], flags)
+    call = unpack_call7(p[10:17])
+    stamp = int.from_bytes(p[17:21], "big")
+    ext = EXTS[e] if e < len(EXTS) else "jpg"
+    name = file_name(call, stamp, ext)
+    return {"type": "image", "size": int.from_bytes(p[2:6], "big"), "crc": int.from_bytes(p[6:10], "big"),
+            "callsign": call, "stamp": stamp, "name": name, "url": base + name, "loc": unpack_locator(p[21:25])}
+
+
 def decode(payload: bytes) -> dict:
+    if len(payload) == FRAME3:                           # 0.46 : trame courte
+        return _decode3(payload)
     if payload[:2] == MAGIC_TXT:
         if payload[2] != VERSION:
             raise FrameError("version de trame %d (mettre TxPix a jour)" % payload[2])

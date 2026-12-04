@@ -71,6 +71,55 @@ def viterbi_decode(soft):
     return bits[: nsteps - (K - 1)]
 
 
+# ------------------------------------------------- TxPix 0.46 : code de taux 1/3 (trame courte)
+G3 = (0o171, 0o133, 0o165)       # K=7, taux 1/3 (les deux polynomes NASA + 165)
+_OUT3 = np.zeros((NSTATES, 2, 3), dtype=np.float64)
+for _ns in range(NSTATES):
+    _b = _ns >> (K - 2)
+    for _j in range(2):
+        _reg = (_b << (K - 1)) | (((_ns << 1) & (NSTATES - 1)) | _j)
+        for _g in range(3):
+            _OUT3[_ns, _j, _g] = 1.0 if _parity(_reg & G3[_g]) else -1.0
+
+
+def conv_encode3(bits):
+    """Taux 1/3 : 3 bits codés par bit (plus les K-1 bits de queue)."""
+    bits = np.concatenate([np.asarray(bits, dtype=np.int64), np.zeros(K - 1, np.int64)])
+    out = np.empty(3 * len(bits), dtype=np.int64)
+    s = 0
+    for i, b in enumerate(bits):
+        reg = (int(b) << (K - 1)) | s
+        for g in range(3):
+            out[3 * i + g] = _parity(reg & G3[g])
+        s = reg >> 1
+    return out
+
+
+def viterbi_decode3(soft):
+    """Comme viterbi_decode, pour le taux 1/3 (longueur 3*(n+K-1))."""
+    soft = np.asarray(soft, dtype=np.float64).reshape(-1, 3)
+    nsteps = len(soft)
+    bm0 = soft @ _OUT3[:, 0, :].T
+    bm1 = soft @ _OUT3[:, 1, :].T
+    pm = np.full(NSTATES, -1e9)
+    pm[0] = 0.0
+    dec = np.empty((nsteps, NSTATES), dtype=bool)
+    p0, p1 = _PRED[:, 0], _PRED[:, 1]
+    for t in range(nsteps):
+        c0 = pm[p0] + bm0[t]
+        c1 = pm[p1] + bm1[t]
+        dec[t] = c1 > c0
+        pm = np.maximum(c0, c1)
+        if t & 31 == 31:
+            pm -= pm.max()
+    s = 0
+    bits = np.empty(nsteps, dtype=np.int64)
+    for t in range(nsteps - 1, -1, -1):
+        bits[t] = s >> (K - 2)
+        s = int(_PRED[s, int(dec[t, s])])
+    return bits[: nsteps - (K - 1)]
+
+
 _perm_cache = {}
 
 

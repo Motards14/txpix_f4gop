@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.45.1
+TxPix F4GOP  -  version 0.46
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
@@ -52,8 +52,9 @@ Principe
 - Émission : l'image (grande taille possible) est déposée par FTP sur votre site,
   vérifiée par son lien public, puis une courte trame GMSK part sur l'air :
   indicatif, taille, CRC32, date et dossier de l'image : GMSK 250 bauds à 1500 Hz,
-  environ 260 Hz de large ; elle commence par 1,1 s de « trille » comme EZ Pix
-  (6,8 s d'émission en tout).
+  environ 260 Hz de large ; elle commence par 0,4 s de « trille » comme EZ Pix
+  (6,5 s d'émission en tout). Depuis la 0.46 : trame de 56 octets au code correcteur
+  renforcé (environ 2 dB de mieux) ; les trames des versions précédentes restent décodées.
 - Réception : la trame est décodée, l'image téléchargée, vérifiée (taille + CRC32),
   affichée et rangée dans le dossier de TxPix (Documents\TxPix\Images reçues par défaut).
 

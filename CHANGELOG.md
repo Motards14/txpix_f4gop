@@ -1,5 +1,22 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46 — nouvelle trame : plus sensible et plus courte
+- **Trame courte de 56 octets avec un code correcteur plus fort** (taux 1/3 au lieu de 1/2) et son
+  propre mot de synchro. Banc d'essai, 40 annonces par ligne, position et décalage de fréquence au
+  hasard (trame 0.45.1 → trame 0.46) :
+  - bruit seul à -6 dB : 15 → 38 ; à -7 dB : 3 → 29 (environ 2 dB de mieux) ;
+  - fading ITU Moyen à -3 dB : 16 → 29 ; à 0 dB : 30 → 37 ; Bon à 0 dB : 29 → 33 ;
+    Mauvais à +6 dB : 28 → 30.
+- **Émission plus courte** : trille de 0,4 s (avant 1,1 s) : 6,5 s en tout au lieu de 6,8 s.
+- Indicatif sur 7 octets et morceaux fréquents des liens (www.qsl.net/, hfimage/, txpix/,
+  .free.fr/…) sur un octet : presque tous les liens tiennent. Lien trop long, ou texte de plus de
+  47 caractères : la trame de 80 octets part automatiquement (rien n'est perdu).
+- **Compatibilité** : TxPix 0.46 décode toujours les trames des versions précédentes. Une station
+  en 0.45 ou avant ne décode pas les nouvelles trames : mise à jour conseillée (proposée toute seule
+  au lancement).
+- Vérification du mot de synchro un peu plus stricte (25 bits sur 32) : moins d'essais inutiles
+  dans le bruit, la réception reste légère. Nouveaux tests automatiques.
+
 ## Version 0.45.1 — réception plus sensible (rien ne change à l'émission)
 - Fading : le décodeur garde une seule échelle pour toute la trame. Dans un creux, les bits
   noyés gardent leur faible poids au lieu de compter autant que les bons. Banc, canal ITU Moyen

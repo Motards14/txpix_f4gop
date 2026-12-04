@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.45.1"
+VERSION = "0.46"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3852,8 +3852,13 @@ class App(ctk.CTk):
         self.ui(self._update_preview)
 
     def _update_preview(self):
-        secs = len(modem.transmission_bits([b"\0" * modem.FRAME_BYTES[modem.BAUD]] * self.repeats(),
-                                           self.baud())) / self.baud()
+        nb = modem.FRAME3_BYTES                   # 0.46 : trame courte, si le lien y tient
+        try:
+            if len(hframe.encode("F4GOP", 1, 1, self.hyb_cfg()["url"] or "x/", 0, "jpg")) != nb:
+                nb = modem.FRAME_BYTES[modem.BAUD]
+        except Exception:
+            pass
+        secs = len(modem.transmission_bits([b"\0" * nb] * self.repeats(), self.baud())) / self.baud()
         if self.src_img is None:
             self._tx_shown = None
             self._set_pic(self.tx_pic, None, "Cliquez ici pour ouvrir une image")
@@ -4943,7 +4948,7 @@ class App(ctk.CTk):
                 wf.rows(chunk)
                 for fr in demod.feed(qf.process(chunk) if qf is not None else chunk):
                     n += 1
-                    self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(self.baud())))
+                    self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], fr.get("seconds") or modem.frame_seconds(self.baud())))
             for fr in demod.flush():
                 n += 1
                 self._on_frame(fr, None, None)
@@ -5202,7 +5207,7 @@ class App(ctk.CTk):
                 self.rx_prof["coupe-QRM"] = self.rx_prof.get("coupe-QRM", 0.0) + t2 - t1
                 if len(y):                        # 0.42 : jamais de morceau vide au décodeur
                     for fr in demod.feed(y):
-                        self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(baud)))
+                        self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], fr.get("seconds") or modem.frame_seconds(baud)))
             except _SkipDecode:
                 pass
             except Exception as e:
@@ -5749,7 +5754,7 @@ class App(ctk.CTk):
                 self.q.put(("wf", rows))
             for fr in demod.feed(qf.process(a) if qf is not None else a):
                 found += 1
-                self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))
+                self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], fr.get("seconds") or modem.frame_seconds(b)))
             time.sleep(len(a) / modem.FS / 2)        # 2 fois plus vite que le temps réel
 
         feed(ch.noise(int(1.0 * modem.FS)))
@@ -5760,7 +5765,7 @@ class App(ctk.CTk):
             feed(np.zeros(qrmfilter.QrmFilter.BLOCK + 2 * qrmfilter.QrmFilter.CTX))
         for fr in demod.flush():
             found += 1
-            self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], modem.frame_seconds(b)))
+            self._on_frame(fr, local, wf.snr(fc + fr["freq_offset"], fr.get("seconds") or modem.frame_seconds(b)))
         self.ui(self.log, "Simulation terminée : %d trame(s) décodée(s) sur %d." % (found, n))
         if not found:
             self.ui(self.set_status, "Simulation : trame non décodée (signal trop faible ou fading).")

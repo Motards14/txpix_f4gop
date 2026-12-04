@@ -196,8 +196,9 @@ def build(lang):
                  "itself goes <b>over the Internet</b> (uploaded to your web site by FTP), and a <b>short GMSK frame</b> "
                  "announces it on the air. Stations that decode it download the picture and check it: same size "
                  "and CRC32, or the picture is not shown.")))
-    s += B(T(["Trame GMSK de <b>6,8 s</b> (dont 1,1 s de « trille » comme EZ Pix), 250 bauds, 1500 Hz, environ "
-              "<b>260 Hz</b> de large : l'image peut être grande, l'émission reste courte.",
+    s += B(T(["Émission GMSK de <b>6,5 s</b> (dont 0,4 s de « trille » comme EZ Pix), 250 bauds, 1500 Hz, environ "
+              "<b>260 Hz</b> de large : l'image peut être grande, l'émission reste courte. Depuis la 0.46, un code "
+              "correcteur plus fort décode environ 2 dB plus bas.",
               "<b>Assistant de réglage</b> au premier lancement : station, carte son, poste, serveur, image d'essai.",
               "<b>Rx OK</b> renvoyé à l'émetteur (par radio et par Internet), avec le report en dB ; "
               "<b>stations TxPix en ligne</b>, <b>carte animée</b> des Rx OK, <b>sites des stations</b>.",
@@ -208,8 +209,9 @@ def build(lang):
               "S-mètre réactif, <b>DATA auto</b>, <b>attente de fréquence libre</b>, coupe-QRM.",
               "7 langues, mise à jour automatique ; Windows 10 / 11, Windows 7 / 8 et Linux ; logiciel libre et "
               "gratuit (GNU GPL v3)."],
-             ["GMSK frame of <b>6.8 s</b> (including a 1.1 s EZ Pix-like \"trill\"), 250 baud, 1500 Hz, about "
-              "<b>260 Hz</b> wide: the picture can be large, the transmission stays short.",
+             ["GMSK transmission of <b>6.5 s</b> (including a 0.4 s EZ Pix-like \"trill\"), 250 baud, 1500 Hz, about "
+              "<b>260 Hz</b> wide: the picture can be large, the transmission stays short. Since 0.46, a stronger "
+              "error-correcting code decodes about 2 dB lower.",
               "<b>Setup wizard</b> on first start: station, sound card, rig, server, test picture.",
               "<b>Rx OK</b> sent back to the sender (by radio and over the Internet), with the report in dB; "
               "<b>TxPix stations online</b>, <b>animated map</b> of Rx OKs, <b>station sites</b>.",
@@ -485,13 +487,13 @@ def build(lang):
               "(Ctrl+V)</b>, ou une image de « 30 dernières RX / TX ». Taille : Originale, 1920 … 640 px.",
               "Décorez-la si vous voulez (ci-dessous), puis cliquez <b>ÉMISSION</b>. Le bouton devient "
               "<b>■ ARRÊTER</b> : un clic annule l'envoi ou coupe l'émission en cours.",
-              "TxPix dépose l'image sur votre serveur, vérifie son lien public, puis émet la trame GMSK (6,8 s). "
+              "TxPix dépose l'image sur votre serveur, vérifie son lien public, puis émet la trame GMSK (6,5 s). "
               "Le journal suit chaque étape. La liste <b>Rx OK</b> repart de zéro : elle montre qui a reçu cette image."],
              ["Choose the picture: <b>Image…</b> button, click on the empty preview, right-click → <b>Paste image "
               "(Ctrl+V)</b>, or a picture from \"Last 30 RX / TX\". Size: Original, 1920 … 640 px.",
               "Decorate it if you like (below), then click <b>TRANSMIT</b>. The button becomes <b>■ STOP</b>: a click "
               "cancels the sending or cuts the transmission in progress.",
-              "TxPix uploads the picture to your server, checks its public link, then sends the GMSK frame (6.8 s). "
+              "TxPix uploads the picture to your server, checks its public link, then sends the GMSK frame (6.5 s). "
               "The event log follows each step. The <b>Rx OK</b> list starts again from zero: it shows who received "
               "this picture."]))
     s.append(P(T("Attendre fréquence libre", "Wait for clear frequency"), "h2"))
