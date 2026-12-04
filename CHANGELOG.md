@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.9 — S/N et écart de fréquence exacts
+- Écart de fréquence d'une annonce reçue : mesuré sur les bits décodés (avant : erreur de 5 à
+  15 Hz). Banc : +40 → +40 Hz, -60 → -59 Hz, +90 → +90 Hz.
+- S/N affiché : +1 dB d'étalonnage (il était toujours 1 dB trop bas). Banc AWGN de +10 à -6 dB :
+  affiché = réglé ; « +0 dB » au lieu de « -0 dB ».
+- Onglet Simulation : S/N à -3 dB par défaut (la trame 0.46 passe jusque vers -7 dB).
+
 ## Version 0.46.8 — nouveau logo
 - Nouvelle icône : le logo TxPix de F4GOP (antenne, Terre, image), à toutes les tailles
   (programme, fenêtres, barre des tâches, Alt+Tab, menu Linux), un peu plus net en petit.

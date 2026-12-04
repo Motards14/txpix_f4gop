@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.8"
+VERSION = "0.46.9"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -595,7 +595,13 @@ class Waterfall:
         sig = np.sum(sp[band] - noise)
         if sig <= 0:
             return -30.0
-        return float(10 * np.log10(sig / (noise * 2500.0 / df)))
+        # 0.46.9 : +1 dB d'étalonnage (la fenêtre de mesure prend aussi un peu de bruit après la fin de
+        # la trame) : banc, AWGN de +10 à -6 dB, S/N affiché = S/N réglé à 1 dB près (avant : 1 dB de moins)
+        v = float(10 * np.log10(sig / (noise * 2500.0 / df))) + SNR_CAL_DB
+        return 0.0 if abs(v) < 0.5 else v             # « +0 dB » et non « -0 dB »
+
+
+SNR_CAL_DB = 1.0
 
 
 class Decim48to12:
@@ -1201,7 +1207,7 @@ class App(ctk.CTk):
         outs, ins = (self._devices(True), self._devices(False)) if sd else ([], [])
         self._dev_lists = (outs, ins)
         self.v_chan = ctk.StringVar(value=tr("Bon (ITU Good)"))
-        self.v_snr = tk.IntVar(value=3)
+        self.v_snr = tk.IntVar(value=-3)          # 0.46.9 : la trame 0.46 passe jusque vers -7 dB
         self.v_foff = tk.IntVar(value=40)
         self.v_call = ctk.StringVar(value=self.conf.get("callsign", ""))
         if "opname" not in self.conf:             # 0.36 : prénom repris d'HFImage, une seule fois

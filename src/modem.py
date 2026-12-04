@@ -221,7 +221,7 @@ def _decode_soft(soft, baud, nb=None):
     return payload if _crc(payload) == rx_crc else None
 
 
-def _sample_with_tracking(d, n0, nsym, phi, both=False):
+def _sample_with_tracking(d, n0, nsym, phi, both=False, idx_out=None):
     """Valeurs souples d'une trame en suivant l'horloge (fenetres de 64 symboles).
     both=True : aussi la version remise à niveau fenêtre par fenêtre (celle d'avant 0.45.1)."""
     sps = SPS_RX
@@ -240,6 +240,8 @@ def _sample_with_tracking(d, n0, nsym, phi, both=False):
             if best != 0 and e[best] > 1.03 * e[0]:
                 offset += best
         idx = (n0 + k * sps + offset).clip(0, len(d) - 1)
+        if idx_out is not None:
+            idx_out.append(idx)
         v = d[idx] * rot
         out[k] = v.imag
         win[k] = v.imag / (np.mean(np.abs(v)) + 1e-12)
@@ -384,7 +386,8 @@ class StreamDemod:
                 continue
             PROF["n_essais"] += 1
             _time.sleep(0)                        # 0.46.7 : l'affichage passe entre deux essais
-            soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud, nb), phi, both=True)
+            idxs = []
+            soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud, nb), phi, both=True, idx_out=idxs)
             payload = _decode_soft(soft, self.baud, nb)
             if payload is None:                   # 0.45.1 : l'ancienne échelle, un peu meilleure
                 payload = _decode_soft(win, self.baud, nb)  # parfois dans le bruit sans fading
@@ -394,6 +397,13 @@ class StreamDemod:
                 continue
             PROF["n_trames"] += 1
             taken.append(n0)
+            # 0.46.9 : écart de fréquence précis : on connaît maintenant les bits émis
+            try:
+                ii = np.concatenate(idxs)[:frame_symbols(self.baud, nb)]
+                sgn = 2.0 * encode_frame(payload, self.baud)[:len(ii)] - 1.0
+                phi = float(np.angle(np.sum(d[ii] * (-1j) * sgn)))
+            except Exception:
+                pass
             results.append({
                 "payload": payload,
                 "time": (ch.base + n0) / (SPS_RX * self.baud),
