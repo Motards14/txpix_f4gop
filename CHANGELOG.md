@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.6 — plus d'à-coups toutes les 2 secondes
+- Avec un poste relié, TxPix redessinait toutes les 2 s tous les boutons de la grille et les
+  pastilles d'état, même sans changement (75 ms chez F4GOP avec le thème Néon et les boutons en
+  relief : petits à-coups, pire retard des clics 100 à 150 ms). Ils ne sont plus redessinés que
+  quand leur état change vraiment. Banc : 16,8 ms → 0,2 ms.
+
 ## Version 0.46.5 — affichage plus léger
 - Cascade : chaque nouvelle ligne est coloriée une seule fois, à son arrivée (avant : toute la
   cascade recoloriée à chaque rafraîchissement). Ajout d'une ligne sans recopier toute la cascade,

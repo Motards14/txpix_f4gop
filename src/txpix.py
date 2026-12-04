@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.5"
+VERSION = "0.46.6"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -665,6 +665,10 @@ class Pill(ctk.CTkLabel):
         self.set(text, color)
 
     def set(self, text, color):
+        state = (text, str(color))
+        if state == getattr(self, "_state", None):       # 0.46.6 : rien n'a changé, pas de redessin
+            return
+        self._state = state
         self.configure(text="●  " + tr(text), text_color=color)
 
 
@@ -1798,6 +1802,11 @@ class App(ctk.CTk):
         """Couleurs de la grille : ÉMISSION en rouge, boutons allumés en couleur d'accent."""
         on = {"ecoute": self.in_stream is not None, "txtinc": bool(self.v_txtinc.get()),
               "wave": getattr(self, "rec_wav", None) is not None}
+        # 0.46.6 : redessin seulement si l'état change (avant : tous les boutons toutes les 2 s, 75 ms)
+        sig = (tuple(sorted(on.items())), bool(self.conf.get("btn_3d")), tuple(self.btn), C_TX, C_ACCENT, C_CARD2)
+        if sig == getattr(self, "_btn_sig", None):
+            return
+        self._btn_sig = sig
         for key, b in self.btn.items():
             if key == "tx":
                 b.configure(fg_color=C_TX, hover_color=C_TX_H, text_color="#ffffff")
@@ -3177,7 +3186,7 @@ class App(ctk.CTk):
         if hasattr(self, "btn"):
             self._style_buttons()
         call = self.callsign()
-        self.lb_call.configure(text=call or "indicatif ?")
+        self._set_text(self.lb_call, call or "indicatif ?")
         if self.in_stream is not None:
             self.pill_rx.set("Écoute %d Hz" % self.v_fc.get(), C_OK)
         else:
@@ -3195,9 +3204,16 @@ class App(ctk.CTk):
         ok = bool(h.get("host") and h.get("url"))
         self.pill_srv.set("Serveur %s" % (h.get("host") if ok else "non réglé"), C_OK if ok else C_WARN)
         if hasattr(self, "lb_radio"):
-            self.lb_radio.configure(text=radio.describe(self.radio_cfg))
-            self.lb_srv.configure(text=("%s  →  %s" % (h.get("host"), self.hyb_cfg()["url"]))
-                                  if ok else "Pas encore réglé : nécessaire pour envoyer des images.")
+            self._set_text(self.lb_radio, radio.describe(self.radio_cfg))
+            self._set_text(self.lb_srv, ("%s  →  %s" % (h.get("host"), self.hyb_cfg()["url"]))
+                           if ok else "Pas encore réglé : nécessaire pour envoyer des images.")
+
+    @staticmethod
+    def _set_text(w, text):
+        """0.46.6 : change le texte d'une étiquette seulement s'il est différent (pas de redessin inutile)."""
+        if getattr(w, "_txt_last", None) != text:
+            w._txt_last = text
+            w.configure(text=text)
 
     # ------------------------------------------------------------- aides
     # 0.41 : Windows présente chaque carte une fois par pilote (MME, DirectSound, WASAPI, WDM-KS) :
