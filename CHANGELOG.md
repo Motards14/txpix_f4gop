@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.11 — changement de bande : la bonne bande latérale
+- Fréquence choisie dans le menu de TxPix : le poste passe aussi en LSB sous 10 MHz et en USB à
+  partir de 10 MHz (60 m en USB) ; en DATA, il y reste (LSB-DATA ↔ USB-DATA). Avant, seule la
+  fréquence changeait (7,058 LSB → 14,233 restait en LSB). Merci à M0GRY (Gary).
+  Kenwood en direct, Hamlib, OmniRig, FLRig, TCI ; commandes personnalisées : fréquence seule.
+- Le journal indique le mode obtenu (« QSY : 14,233 MHz, USB »).
+
 ## Version 0.46.10 — taille de la fenêtre
 - Fenêtre plus petite possible : minimum environ 1100 × 800 (avant 1260 × 940), un peu plus avec
   une grande police (Arial +2 gras : environ 1200), pour que les titres des onglets tiennent.

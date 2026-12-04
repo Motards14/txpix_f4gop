@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.10"
+VERSION = "0.46.11"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2385,16 +2385,34 @@ class App(ctk.CTk):
         if not qsy or radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
             return
 
+        side = self.sideband_for(hz)
+
         def run():
             try:
+                msg = ""
                 with self.rig_lock:
                     r = self._rig_open()
                     if r is not None:
-                        r.set_freq(hz)
-                self.ui(self.log, "QSY : %s MHz" % v)
+                        try:                      # 0.46.11 : fréquence ET bande latérale (DATA gardé)
+                            r.qsy(hz, side)
+                            m = r.mode()
+                            msg = ", %s" % m if m else ""
+                        except RuntimeError as e:
+                            if "bande latérale" not in str(e):
+                                raise
+                            r.set_freq(hz)        # liaison qui ne change pas le mode
+                            msg = " (%s)" % tr("mode inchangé")
+                self.ui(self.log, "QSY : %s MHz%s" % (v, msg))
             except Exception as e:
                 self.ui(self.log, "QSY impossible : %s" % e)
         threading.Thread(target=run, daemon=True).start()
+
+    @staticmethod
+    def sideband_for(hz):
+        """0.46.11 : usage radioamateur : LSB sous 10 MHz, USB au-dessus ; 60 m (5,25-5,45 MHz) en USB."""
+        if 5_250_000 <= hz <= 5_450_000:
+            return "USB"
+        return "LSB" if hz < 10_000_000 else "USB"
 
     def _rig_poll(self):
         """0.44.12 : S-mètre lu toutes les 0,5 s ; fréquence et mode toutes les 2 s (port CAT ménagé)."""
