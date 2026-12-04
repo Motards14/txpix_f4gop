@@ -133,6 +133,19 @@ def gui(app_class, path):
                     lines.append("Curseur des zones de texte : OK")
                 except Exception:
                     errs.append("curseur : " + traceback.format_exc())
+                try:                               # 0.45 : les 5 pages de l'assistant de réglage
+                    app.setup_wizard()
+                    wz = app._wizard
+                    for _ in range(4):
+                        wz.next()
+                        wz.update()
+                    if wz.step != 4 or not os.path.exists(os.path.join(
+                            getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "essai_txpix.jpg")):
+                        errs.append("assistant : page %d, image d'essai absente ?" % wz.step)
+                    wz.close()
+                    lines.append("Assistant de réglage : OK")
+                except Exception:
+                    errs.append("assistant : " + traceback.format_exc())
                 mod = sys.modules.get(app_class.__module__)
                 lines.append("Dossier : %s" % getattr(mod, "DATA_DIR", "?"))
                 app.after(500, lambda: app.on_close())

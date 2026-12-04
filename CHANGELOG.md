@@ -1,5 +1,20 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.45 — assistant de réglage et nouveau mode d'emploi
+- **Assistant de réglage** en 5 étapes, chacune avec « Passer » : votre station (indicatif, prénom,
+  locator vérifié et montré sur une petite carte), la carte son (test 1 kHz, barre du son reçu),
+  le poste (choix du poste, « Tester le CAT » avec fréquence et S-mètre), le serveur d'images
+  (« Tester le serveur » explique un échec en clair : mot de passe refusé, dossier absent, lien
+  public faux…), puis un résumé ✓ / ? / ⚠ et « Envoyer une image d'essai » (logo TxPix).
+  Il s'ouvre au premier lancement si l'indicatif ou le serveur ne sont pas réglés, et à tout
+  moment par ⚙ → Assistant de réglage…
+- **Mode d'emploi PDF** refait, en français et en anglais, toutes les captures nouvelles :
+  assistant, « Quel hébergement choisir ? » (QSL.net, pages perso, hébergement payant…),
+  S-mètre et sa correction, Ma station, attente de fréquence libre, ■ ARRÊTER, carte des Rx OK,
+  Sites des stations, messages avec accusés, TxPix et HFImage ensemble, Mesurer la vitesse,
+  dépannage.
+- L'essai automatique de la fabrication parcourt aussi les 5 pages de l'assistant.
+
 ## Version 0.44.13 — S-mètre juste à travers HFImage
 - TS-890S / TS-990S lus par Hamlib (poste partagé avec HFImage, ou « Partager le poste ») : TxPix
   demande la valeur brute du poste (RAWSTR, 0-70) et la convertit avec la table du poste, comme en

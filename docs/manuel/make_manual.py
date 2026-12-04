@@ -175,6 +175,9 @@ def build(lang):
                        ParagraphStyle("t2", fontName="DV", fontSize=9.5, leading=12.5, leftIndent=12, textColor=GREY)]
     s += [toc, PageBreak()]
 
+    def two(a, b, wa=84, wb=84):
+        return Table([[img(a, wa, raw=True), img(b, wb, raw=True)]], colWidths=[(wa + 4) * mm, (wb + 4) * mm])
+
     # ------------------------------------------------------------------ 1
     s.append(P(T("1. Présentation", "1. Introduction"), "h1"))
     s.append(P(T("<i>TxPix est dédié à Richard B. Come, W3WVG (Dick), d'Erie, Pennsylvanie, auteur d'EZ Pix et de "
@@ -195,27 +198,33 @@ def build(lang):
                  "and CRC32, or the picture is not shown.")))
     s += B(T(["Trame GMSK de <b>6,8 s</b> (dont 1,1 s de « trille » comme EZ Pix), 250 bauds, 1500 Hz, environ "
               "<b>260 Hz</b> de large : l'image peut être grande, l'émission reste courte.",
-              "Le décodeur retrouve seul le signal jusqu'à ±190 Hz de la fréquence centrale.",
-              "<b>Rx OK</b> renvoyé à l'émetteur (par radio et par Internet), avec le report en dB.",
-              "<b>Stations TxPix en ligne</b>, <b>carte animée</b> des Rx OK, à envoyer en GIF.",
-              "Image TX décorée à la souris : logo, images de correspondants, bulles, GIF animés, carte QSL.",
-              "<b>Coupe-QRM</b> à la réception, <b>DATA auto</b>, poste piloté par CAT (Kenwood, Hamlib, FLRig, OmniRig, TCI).",
-              "Messages texte traduits automatiquement, 7 langues, mise à jour automatique.",
-              "Windows 10 / 11, Windows 7 / 8 et Linux ; logiciel libre et gratuit (GNU GPL v3)."],
+              "<b>Assistant de réglage</b> au premier lancement : station, carte son, poste, serveur, image d'essai.",
+              "<b>Rx OK</b> renvoyé à l'émetteur (par radio et par Internet), avec le report en dB ; "
+              "<b>stations TxPix en ligne</b>, <b>carte animée</b> des Rx OK, <b>sites des stations</b>.",
+              "Image TX décorée à la souris : logo, images de correspondants, bulles, GIF animés, carte QSL, "
+              "informations de votre station.",
+              "<b>Messages texte</b> avec accusés de réception par Internet, traduits automatiquement.",
+              "Poste piloté par CAT (Kenwood, Hamlib, FLRig, OmniRig, TCI), <b>partagé avec HFImage</b>, "
+              "S-mètre réactif, <b>DATA auto</b>, <b>attente de fréquence libre</b>, coupe-QRM.",
+              "7 langues, mise à jour automatique ; Windows 10 / 11, Windows 7 / 8 et Linux ; logiciel libre et "
+              "gratuit (GNU GPL v3)."],
              ["GMSK frame of <b>6.8 s</b> (including a 1.1 s EZ Pix-like \"trill\"), 250 baud, 1500 Hz, about "
               "<b>260 Hz</b> wide: the picture can be large, the transmission stays short.",
-              "The decoder finds the signal by itself up to ±190 Hz from the centre frequency.",
-              "<b>Rx OK</b> sent back to the sender (by radio and over the Internet), with the report in dB.",
-              "<b>TxPix stations online</b>, <b>animated map</b> of Rx OKs, which can be sent as a GIF.",
-              "TX picture decorated with the mouse: logo, pictures of other stations, bubbles, animated GIFs, QSL card.",
-              "Receive <b>QRM cutter</b>, <b>DATA auto</b>, rig control by CAT (Kenwood, Hamlib, FLRig, OmniRig, TCI).",
-              "Text messages translated automatically, 7 languages, automatic updates.",
-              "Windows 10 / 11, Windows 7 / 8 and Linux; free software (GNU GPL v3)."]))
-    s += tip(T("le mode hybride a besoin d'Internet des deux côtés et d'un espace web (FTP) chez l'émetteur. "
-               "TxPix n'est pas compatible avec les trames d'EZ Pix : les deux stations doivent utiliser TxPix.",
-               "hybrid mode needs the Internet on both sides and web space (FTP) at the sender. TxPix is not "
-               "compatible with EZ Pix frames: both stations must use TxPix."), IMPORTANT)
-    s.append(img(K + "principale.jpg", 170, T(
+              "<b>Setup wizard</b> on first start: station, sound card, rig, server, test picture.",
+              "<b>Rx OK</b> sent back to the sender (by radio and over the Internet), with the report in dB; "
+              "<b>TxPix stations online</b>, <b>animated map</b> of Rx OKs, <b>station sites</b>.",
+              "TX picture decorated with the mouse: logo, pictures of other stations, bubbles, animated GIFs, QSL "
+              "card, your station details.",
+              "<b>Text messages</b> with acknowledgements over the Internet, translated automatically.",
+              "Rig control by CAT (Kenwood, Hamlib, FLRig, OmniRig, TCI), <b>shared with HFImage</b>, responsive "
+              "S-meter, <b>DATA auto</b>, <b>wait for clear frequency</b>, QRM cutter.",
+              "7 languages, automatic updates; Windows 10 / 11, Windows 7 / 8 and Linux; free software (GNU GPL v3)."]))
+    s += tip(T("le mode hybride a besoin d'Internet des deux côtés et d'un espace web (FTP) chez l'émetteur "
+               "(chapitre 4). TxPix n'est pas compatible avec les trames d'EZ Pix : les deux stations doivent utiliser "
+               "TxPix.",
+               "hybrid mode needs the Internet on both sides and web space (FTP) at the sender (chapter 4). TxPix is "
+               "not compatible with EZ Pix frames: both stations must use TxPix."), IMPORTANT)
+    s.append(img(K + "principale.jpg", 150, T(
         "La fenêtre principale : Réception, grille des boutons, cascade, listes Stations et Rx OK à gauche ; "
         "l'image et les onglets à droite.",
         "The main window: Reception, button grid, waterfall, Stations and Rx OK lists on the left; the picture "
@@ -239,16 +248,18 @@ def build(lang):
               "Windows SmartScreen peut afficher un avertissement : « Informations complémentaires », puis "
               "« Exécuter quand même ».",
               "Au premier lancement, TxPix demande où ranger ses fichiers : <b>Documents\\TxPix</b> (recommandé) ou un "
-              "autre dossier. Si HFImage est installé, TxPix reprend ses réglages (poste, serveur, apparence, logo…)."],
+              "autre dossier. Si HFImage est installé, TxPix reprend ses réglages (poste, serveur, apparence, logo…).",
+              "Si l'indicatif ou le serveur ne sont pas encore réglés, l'<b>assistant de réglage</b> s'ouvre (chapitre 3)."],
              ["Unzip the <b>TxPix_F4GOP</b> folder wherever you like (Documents, Desktop, D:\\Radio…). Avoid "
               "\"C:\\Program Files\": TxPix could not update itself there.",
               "Run <b>TxPix_F4GOP.exe</b> (Linux: <b>TxPix_F4GOP</b>; <b>sh installer_menu.sh</b> adds it to the menu "
               "and the desktop). Keep the whole folder together: the program needs its <b>_internal</b> folder.",
               "Windows SmartScreen may show a warning: \"More info\", then \"Run anyway\".",
               "On first start, TxPix asks where to keep its files: <b>Documents\\TxPix</b> (recommended) or another "
-              "folder. If HFImage is installed, TxPix takes over its settings (rig, server, appearance, logo…)."]))
+              "folder. If HFImage is installed, TxPix takes over its settings (rig, server, appearance, logo…).",
+              "If the callsign or the server are not set yet, the <b>setup wizard</b> opens (chapter 3)."]))
     if fr:
-        s.append(img("fr_dossier.jpg", 105, "Premier lancement : le dossier de TxPix."))
+        s.append(img("fr_dossier.jpg", 95, "Premier lancement : le dossier de TxPix."))
     s.append(P(T("Mise à jour automatique", "Automatic update"), "h2"))
     s.append(P(T("Au lancement, TxPix regarde sur GitHub s'il existe une nouvelle version. Si oui, un bandeau orange "
                  "l'annonce : <b>Mettre à jour</b> la télécharge, la vérifie (taille et empreinte SHA-256), ferme TxPix, "
@@ -262,109 +273,236 @@ def build(lang):
 
     # ------------------------------------------------------------------ 3
     s.append(PageBreak())
-    s.append(P(T("3. Premier réglage", "3. First settings"), "h1"))
-    s.append(P(T("Onglet <b>Réglages</b>. Les cadres Réglages et Simulation se dessinent au premier clic.",
-                 "<b>Settings</b> tab. The Settings and Simulation tabs are drawn the first time you open them.")))
-    s.append(img(K + "reglages1.jpg", 170, T("Réglages : Station, Carte son, Poste radio, Serveur hybride, Apparence.",
-                                              "Settings: Station, Sound card, Rig, Hybrid server, Appearance.")))
-    s.append(P(T("Station", "Station"), "h2"))
-    s += B(T(["<b>Indicatif</b> et <b>Prénom</b> (le prénom s'affiche dans la liste Rx OK des autres stations).",
-              "<b>Locator</b> : il part dans les trames d'image et de Rx OK, pour la carte.",
-              "<b>Fréquence centrale</b> : 1500 Hz par défaut (la même chez tout le monde).",
-              "Qualité JPEG, annonce répétée 1×, 2× ou 3×, contraste de la cascade, « Disposition d'origine ».",
-              "« Traduire les messages reçus », « Demander avant de fermer »."],
-             ["<b>Callsign</b> and <b>First name</b> (the name shows in other stations' Rx OK list).",
-              "<b>Locator</b>: it goes in the picture and Rx OK frames, for the map.",
-              "<b>Centre frequency</b>: 1500 Hz by default (the same for everybody).",
-              "JPEG quality, announcement repeated 1×, 2× or 3×, waterfall contrast, \"Default layout\".",
-              "\"Translate received messages\", \"Ask before closing\"."]))
-    s.append(P(T("Carte son", "Sound card"), "h2"))
-    s += B(T(["Kenwood (TS-590, TS-890, TS-990…) : sortie « Haut-parleurs (USB Audio CODEC) » et entrée "
-              "« Microphone (USB Audio CODEC) », de préférence en [MME].",
-              "<b>Niveau d'émission</b> : réglez-le pour que l'ALC du poste ne bouge pas.",
-              "<b>Actualiser</b> relit les cartes son (câble USB branché après l'ouverture de TxPix) ; "
-              "<b>Tester la sortie (1 kHz)</b> envoie 2 s de tonalité au poste sans passer en émission.",
-              "<b>Coupe-QRM à la réception</b> (chapitre 9), écoute automatique au lancement, Rx OK automatique."],
-             ["Kenwood (TS-590, TS-890, TS-990…): output \"Speakers (USB Audio CODEC)\" and input "
-              "\"Microphone (USB Audio CODEC)\", preferably [MME].",
-              "<b>TX level</b>: set it so that the rig's ALC does not move.",
-              "<b>Refresh</b> reads the sound cards again (USB cable plugged in after TxPix was opened); "
-              "<b>Test output (1 kHz)</b> sends a 2 s tone to the rig without transmitting.",
-              "<b>Receive QRM cutter</b> (chapter 9), listen at start-up, automatic Rx OK."]))
-    s.append(P(T("Poste radio (CAT / PTT)", "Rig control (CAT / PTT)"), "h2"))
-    s.append(P(T("Mêmes réglages qu'HFImage : Kenwood en direct, plus de 300 postes par Hamlib, FLRig, OmniRig, TCI, "
-                 "commandes personnalisées ; PTT par VOX, CAT, DTR ou RTS. Le bouton <b>DATA auto</b> (à côté de la "
-                 "fréquence) passe le poste de LSB à LSB-DATA (ou USB à USB-DATA) juste avant chaque émission, puis "
-                 "le remet comme avant.",
-                 "Same settings as HFImage: Kenwood directly, over 300 rigs via Hamlib, FLRig, OmniRig, TCI, custom "
-                 "commands; PTT by VOX, CAT, DTR or RTS. The <b>DATA auto</b> button (next to the frequency) switches "
-                 "the rig from LSB to LSB-DATA (or USB to USB-DATA) just before each transmission, then back.")))
-    s.append(P(T("Serveur hybride (FTP)", "Hybrid server (FTP)"), "h2"))
-    s.append(P(T("Indispensable pour envoyer des images : serveur FTP, identifiant, mot de passe, dossier et "
-                 "<b>lien public</b> du dossier (par exemple ftp.qsl.net et https://www.qsl.net/votre-indicatif/). "
-                 "TxPix range ses images dans un sous-dossier « txpix ». <b>Tester le serveur</b> dépose un petit fichier "
-                 "et vérifie qu'on le relit par le lien public.",
-                 "Required to send pictures: FTP server, login, password, folder and the folder's <b>public link</b> "
-                 "(for example ftp.qsl.net and https://www.qsl.net/your-call/). TxPix keeps its pictures in a \"txpix\" "
-                 "sub-folder. <b>Test the server</b> uploads a small file and checks it can be read back through the "
-                 "public link.")))
-    s.append(img(K + "reglages2.jpg", 160, T(
-        "Réglages, plus bas : Site web / Digi-Sites, stations en ligne, dossier de TxPix et mises à jour.",
-        "Settings, further down: Website / Digi-Sites, stations online, TxPix folder and updates.")))
+    s.append(P(T("3. Premier lancement : l'assistant de réglage", "3. First start: the setup wizard"), "h1"))
+    s.append(P(T("L'assistant vous guide en <b>5 étapes</b>. Chaque étape a un bouton <b>Passer</b> : vous pouvez la "
+                 "régler plus tard dans l'onglet Réglages. Il se relance à tout moment : ⚙ → <b>Assistant de réglage…</b>",
+                 "The wizard guides you through <b>5 steps</b>. Each step has a <b>Skip</b> button: you can set it later "
+                 "in the Settings tab. Run it again at any time: ⚙ → <b>Setup wizard…</b>")))
+    s += N(T(["<b>Votre station</b> : indicatif, prénom et locator. Le locator est vérifié et votre position s'affiche "
+              "sur une petite carte.",
+              "<b>La carte son</b> : sortie vers le poste et entrée depuis le poste (souvent « USB Audio CODEC »). "
+              "<b>Tester la sortie (1 kHz)</b> doit s'entendre dans le moniteur du poste ; la barre « Son reçu du poste » "
+              "doit bouger avec le bruit de la bande.",
+              "<b>Le poste</b> : « Choisir le poste et le port… » ouvre la fenêtre Poste radio (chapitre 5) ; "
+              "<b>Tester le CAT</b> affiche la fréquence et le S-mètre lus. Sans CAT, TxPix émet quand même (VOX).",
+              "<b>Le serveur d'images</b> : serveur FTP, identifiant, mot de passe, dossier et lien public. "
+              "<b>Tester le serveur</b> dépose un petit fichier, le relit par le lien public et explique un échec en "
+              "clair (mot de passe refusé, dossier absent, lien public faux…). « Quel hébergement choisir ? » : chapitre 4.",
+              "<b>C'est prêt</b> : résumé avec ✓ (réglé et vérifié), ? (réglé, pas encore testé) ou ⚠ (à revoir), et "
+              "<b>Envoyer une image d'essai</b> : le logo TxPix part sur la fréquence du poste."],
+             ["<b>Your station</b>: callsign, first name and locator. The locator is checked and your position is "
+              "shown on a small map.",
+              "<b>Sound card</b>: output to the rig and input from the rig (often \"USB Audio CODEC\"). "
+              "<b>Test output (1 kHz)</b> should be heard in the rig's monitor; the \"Audio from the radio\" bar should "
+              "move with the band noise.",
+              "<b>Radio</b>: \"Choose radio and port…\" opens the Rig window (chapter 5); <b>Test CAT</b> shows the "
+              "frequency and S-meter read. Without CAT, TxPix still transmits (VOX).",
+              "<b>Image server</b>: FTP server, login, password, folder and public link. <b>Test the server</b> "
+              "uploads a small file, reads it back through the public link and explains a failure in plain words "
+              "(password refused, missing folder, wrong public link…). \"Which hosting to choose?\": chapter 4.",
+              "<b>All set</b>: summary with ✓ (set and checked), ? (set, not tested yet) or ⚠ (to check), and "
+              "<b>Send a test image</b>: the TxPix logo goes out on the rig's frequency."]))
+    s.append(Spacer(1, 4))
+    s.append(Table([[img(K + "assistant1.jpg", 80, raw=True), img(K + "assistant4.jpg", 80, raw=True)],
+                    [img(K + "assistant5.jpg", 80, raw=True),
+                     P(T("<i>En haut : étape 1 (votre station) et étape 4 (le serveur d'images). À gauche : étape 5, "
+                         "le résumé et l'image d'essai.</i>",
+                         "<i>Top: step 1 (your station) and step 4 (image server). Left: step 5, the summary and the "
+                         "test picture.</i>"))]],
+                   colWidths=[84 * mm, 84 * mm], style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
 
     # ------------------------------------------------------------------ 4
     s.append(PageBreak())
-    s.append(P(T("4. Recevoir des images", "4. Receiving pictures"), "h1"))
+    s.append(P(T("4. Quel hébergement choisir ?", "4. Which hosting to choose?"), "h1"))
+    s.append(P(T("Pour envoyer des images, il vous faut un <b>espace web</b> où TxPix dépose l'image par FTP, et "
+                 "l'<b>adresse web publique</b> de ce même dossier, par laquelle les autres stations la téléchargent. "
+                 "Pour seulement recevoir, aucun hébergement n'est nécessaire.",
+                 "To send pictures you need <b>web space</b> where TxPix uploads the picture by FTP, and the <b>public "
+                 "web address</b> of that same folder, from which the other stations download it. To receive only, no "
+                 "hosting is needed.")))
+    s.append(P(T("Ce que l'hébergement doit offrir", "What the hosting must offer"), "h2"))
+    s += B(T(["Un accès <b>FTP</b> (port 21) ou <b>FTP sécurisé (TLS)</b> en écriture. Le SFTP (SSH) n'est pas pris en charge.",
+              "Une adresse web (http ou https) qui montre les fichiers déposés, sans page de connexion.",
+              "Un <b>lien public court</b> : il part dans la trame radio, environ 50 caractères au plus "
+              "(TxPix ajoute lui-même « txpix/ » quand le dossier est partagé avec HFImage).",
+              "Quelques mégaoctets suffisent : TxPix efface lui-même les anciennes images (« Images gardées sur le "
+              "serveur », 10 par défaut)."],
+             ["<b>FTP</b> (port 21) or <b>secure FTP (TLS)</b> write access. SFTP (SSH) is not supported.",
+              "A web address (http or https) that shows the uploaded files, without a login page.",
+              "A <b>short public link</b>: it goes in the radio frame, about 50 characters at most (TxPix adds "
+              "\"txpix/\" by itself when the folder is shared with HFImage).",
+              "A few megabytes are enough: TxPix deletes old pictures itself (\"Images kept on the server\", 10 by "
+              "default)."]))
+    s.append(P(T("Les choix possibles", "Possible choices"), "h2"))
+    s.append(table([[T("Hébergement", "Hosting"), T("Prix", "Price"), T("Remarques", "Notes")],
+                    ["QSL.net", T("gratuit", "free"),
+                     T("réservé aux radioamateurs licenciés ; site www.qsl.net/votre-indicatif, envoi par ftp.qsl.net avec "
+                       "l'identifiant et le mot de passe reçus à l'inscription ; une page radioamateur doit être mise en "
+                       "ligne dans les 60 jours.",
+                       "for licensed radio amateurs only; site www.qsl.net/your-call, upload to ftp.qsl.net with the "
+                       "login and password received when signing up; an amateur radio page must be put online within "
+                       "60 days.")],
+                    [T("Pages perso du fournisseur d'accès", "Your ISP's personal pages"), T("souvent compris", "often included"),
+                     T("si votre fournisseur Internet en propose encore, avec un accès FTP.",
+                       "if your Internet provider still offers them, with FTP access.")],
+                    [T("Hébergement web payant", "Paid web hosting"), T("quelques euros par mois", "a few euros a month"),
+                     T("toute offre « hébergement web » avec FTP ; un nom de domaine court donne un lien court.",
+                       "any \"web hosting\" plan with FTP; a short domain name gives a short link.")],
+                    [T("Votre propre serveur", "Your own server"), "—",
+                     T("NAS ou PC allumé en permanence, avec serveur FTP et web joignables depuis Internet "
+                       "(adresse publique, ports ouverts).",
+                       "NAS or PC always on, with FTP and web servers reachable from the Internet (public address, "
+                       "open ports).")]], [42, 30, 98]))
+    s.append(P(T("Exemple : QSL.net", "Example: QSL.net"), "h2"))
+    s.append(table([[T("Champ", "Field"), T("Valeur", "Value")],
+                    [T("Serveur FTP", "FTP server"), "ftp.qsl.net"],
+                    ["Port", "21"],
+                    [T("Identifiant / mot de passe", "Login / password"), T("ceux de votre compte QSL.net", "those of your QSL.net account")],
+                    [T("Dossier sur le serveur", "Folder on the server"), "txpix"],
+                    [T("Lien public du dossier", "Public link of the folder"), "https://www.qsl.net/f4gop/txpix/"]], [60, 110]))
+    s += tip(T("le lien public doit montrer <b>le même dossier</b> que celui où le FTP dépose. Si « Tester le serveur » dit "
+               "que le fichier n'est pas visible au lien public, ouvrez ce lien dans un navigateur : vous devez y voir "
+               "le dossier, pas une page d'accueil.",
+               "the public link must show <b>the same folder</b> the FTP uploads to. If \"Test the server\" says the "
+               "file is not visible at the public link, open that link in a browser: you should see the folder, not "
+               "a home page."), TIP)
+
+    # ------------------------------------------------------------------ 5
+    s.append(PageBreak())
+    s.append(P(T("5. Réglages", "5. Settings"), "h1"))
+    s.append(P(T("Onglet <b>Réglages</b> : les mêmes valeurs que l'assistant, et d'autres.",
+                 "<b>Settings</b> tab: the same values as the wizard, and more.")))
+    s.append(img(K + "reglages1.jpg", 160, T("Réglages : Station, Carte son, Poste radio, Serveur hybride, Apparence.",
+                                              "Settings: Station, Sound card, Rig, Hybrid server, Appearance.")))
+    s.append(P(T("Station", "Station"), "h2"))
+    s += B(T(["<b>Indicatif</b> et <b>Prénom</b> (le prénom s'affiche chez les autres stations). <b>Locator</b> : il "
+              "part dans les trames d'image et de Rx OK, pour la carte.",
+              "<b>Fréquence centrale</b> : 1500 Hz par défaut (la même chez tout le monde). Qualité JPEG, annonce "
+              "répétée 1×, 2× ou 3×, contraste de la cascade, « Disposition d'origine ».",
+              "« Traduire les messages reçus », « Demander avant de fermer », <b>Ma station (infos sur les images)…</b> "
+              "(ci-dessous)."],
+             ["<b>Callsign</b> and <b>First name</b> (the name shows at other stations). <b>Locator</b>: it goes in "
+              "the picture and Rx OK frames, for the map.",
+              "<b>Centre frequency</b>: 1500 Hz by default (the same for everybody). JPEG quality, announcement "
+              "repeated 1×, 2× or 3×, waterfall contrast, \"Default layout\".",
+              "\"Translate received messages\", \"Ask before closing\", <b>My station (info on pictures)…</b> (below)."]))
+    s.append(P(T("Carte son", "Sound card"), "h2"))
+    s += B(T(["Kenwood (TS-590, TS-890, TS-990…) : sortie « Haut-parleurs (USB Audio CODEC) » et entrée "
+              "« Microphone (USB Audio CODEC) », de préférence en [MME].",
+              "<b>Niveau d'émission</b> : réglez-le pour que l'ALC du poste ne bouge pas. <b>Actualiser</b> relit les "
+              "cartes son ; <b>Tester la sortie (1 kHz)</b> envoie 2 s de tonalité sans passer en émission.",
+              "<b>Coupe-QRM à la réception</b> (chapitre 13), écoute automatique au lancement, Rx OK automatique."],
+             ["Kenwood (TS-590, TS-890, TS-990…): output \"Speakers (USB Audio CODEC)\" and input "
+              "\"Microphone (USB Audio CODEC)\", preferably [MME].",
+              "<b>TX level</b>: set it so that the rig's ALC does not move. <b>Refresh</b> reads the sound cards again; "
+              "<b>Test output (1 kHz)</b> sends a 2 s tone without transmitting.",
+              "<b>Receive QRM cutter</b> (chapter 13), listen at start-up, automatic Rx OK."]))
+    s.append(P(T("Poste radio (CAT / PTT)", "Rig control (CAT / PTT)"), "h2"))
+    s.append(P(T("Mêmes réglages qu'HFImage : Kenwood en direct, plus de 300 postes par Hamlib, FLRig, OmniRig, TCI, "
+                 "commandes personnalisées ; PTT par VOX, CAT, DTR ou RTS. <b>Tester le CAT</b> et <b>Tester le PTT</b> "
+                 "vérifient la liaison. Le bouton <b>DATA auto</b> (à côté de la fréquence) passe le poste de LSB à "
+                 "LSB-DATA (ou USB à USB-DATA) juste avant chaque émission, puis le remet comme avant.",
+                 "Same settings as HFImage: Kenwood directly, over 300 rigs via Hamlib, FLRig, OmniRig, TCI, custom "
+                 "commands; PTT by VOX, CAT, DTR or RTS. <b>Test CAT</b> and <b>Test PTT</b> check the link. The "
+                 "<b>DATA auto</b> button (next to the frequency) switches the rig from LSB to LSB-DATA (or USB to "
+                 "USB-DATA) just before each transmission, then back.")))
+    s.append(img(K + "poste.jpg", 150, T("La fenêtre Poste radio : liaison CAT, PTT, S-mètre, partage avec HFImage.",
+                                          "The Rig window: CAT link, PTT, S-meter, sharing with HFImage.")))
+    s.append(P(T("S-mètre", "S-meter"), "h2"))
+    s.append(P(T("Le S-mètre est lu par CAT deux fois par seconde et bouge comme une aiguille (montée rapide, retombée "
+                 "douce). Kenwood TS-890 / TS-990, en direct ou par Hamlib : TxPix lit la valeur brute du poste et la "
+                 "convertit avec sa propre table. Si l'affichage ne correspond pas à votre poste (par exemple TxPix "
+                 "indique S5 quand le poste indique S2), réglez <b>Correction du S-mètre (dB)</b> dans la fenêtre Poste "
+                 "radio : -18 dans cet exemple (6 dB par point S). Un clic sur le S-mètre de TxPix écrit dans le journal "
+                 "comment il est lu.",
+                 "The S-meter is read by CAT twice a second and moves like a needle (quick rise, gentle fall). Kenwood "
+                 "TS-890 / TS-990, directly or through Hamlib: TxPix reads the rig's raw value and converts it with its "
+                 "own table. If the display does not match your rig (for example TxPix shows S5 while the rig shows "
+                 "S2), set <b>S-meter correction (dB)</b> in the Rig window: -18 in this example (6 dB per S unit). A "
+                 "click on TxPix's S-meter writes in the event log how it is read.")))
+    s.append(P(T("Serveur hybride (FTP)", "Hybrid server (FTP)"), "h2"))
+    s.append(P(T("Serveur FTP, identifiant, mot de passe, dossier, <b>lien public</b> et nombre d'images gardées "
+                 "(chapitre 4). <b>Tester le serveur</b> dépose un petit fichier et vérifie qu'on le relit par le lien public.",
+                 "FTP server, login, password, folder, <b>public link</b> and number of pictures kept (chapter 4). "
+                 "<b>Test the server</b> uploads a small file and checks it can be read back through the public link.")))
+    s.append(P(T("Ma station (infos sur les images)", "My station (info on pictures)"), "h2"))
+    s.append(Table([[img(K + "mastation.jpg", 82, raw=True),
+                     P(T("Réglages → <b>Ma station…</b> (ou ⚙) : poste, puissance, antenne, QTH et un texte libre, "
+                         "avec l'indicatif, le locator, la fréquence lue par CAT et l'heure UTC. Cochez « Ajouter ces "
+                         "informations sur les images émises » : un bandeau les inscrit en bas (ou en haut) de chaque "
+                         "image envoyée. Police, couleurs et opacité se règlent, l'aperçu montre le résultat.",
+                         "Settings → <b>My station…</b> (or ⚙): rig, power, antenna, QTH and a free text, with the "
+                         "callsign, locator, frequency read by CAT and UTC time. Tick \"Add this information to sent "
+                         "images\": a banner writes them at the bottom (or top) of each picture sent. Font, colours "
+                         "and opacity can be set; the preview shows the result."))]],
+                   colWidths=[88 * mm, 82 * mm], style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    s.append(img(K + "reglages2.jpg", 150, T(
+        "Réglages, plus bas : Site web / Digi-Sites, stations en ligne, dossier de TxPix et mises à jour.",
+        "Settings, further down: Website / Digi-Sites, stations online, TxPix folder and updates.")))
+
+    # ------------------------------------------------------------------ 6
+    s.append(PageBreak())
+    s.append(P(T("6. Recevoir des images", "6. Receiving pictures"), "h1"))
     s += N(T(["Mettez le poste sur la fréquence de trafic (par exemple 7,058 MHz en LSB) et allumez <b>Écoute</b>.",
               "La cascade défile de haut en bas ; une trame TxPix y fait un trait d'environ 260 Hz de large, "
               "précédé de la trille.",
-              "Les voyants s'allument l'un après l'autre : <b>Signal</b>, <b>Sync</b>, <b>Trame</b>, "
-              "<b>Téléch.</b> (téléchargement), <b>Image</b>.",
+              "Les voyants s'allument l'un après l'autre : <b>Signal</b> (il clignote tant que du son arrive), "
+              "<b>Sync</b>, <b>Trame</b>, <b>Téléch.</b> (téléchargement), <b>Image</b>.",
               "L'image est téléchargée, vérifiée (taille et CRC32), affichée en grand et rangée dans "
               "Documents\\TxPix\\Images reçues.",
               "Elle prévient aussitôt l'émetteur par Internet (Rx OK) ; <b>Envoyer Rx OK</b> le confirme aussi par radio."],
              ["Tune the rig to the operating frequency (for example 7.058 MHz LSB) and switch <b>Receive</b> on.",
               "The waterfall scrolls downwards; a TxPix frame draws a trace about 260 Hz wide, after the trill.",
-              "The lights come on one after the other: <b>Signal</b>, <b>Sync</b>, <b>Frame</b>, <b>Downl.</b> (download), "
-              "<b>Image</b>.",
+              "The lights come on one after the other: <b>Signal</b> (it blinks while audio comes in), <b>Sync</b>, "
+              "<b>Frame</b>, <b>Downl.</b> (download), <b>Image</b>.",
               "The picture is downloaded, checked (size and CRC32), shown full size and saved in "
               "Documents\\TxPix\\Images reçues.",
               "It tells the sender straight away over the Internet (Rx OK); <b>Send Rx OK</b> also confirms it by radio."]))
     s.append(P(T("La fenêtre Réception", "The Reception panel"), "h2"))
     s.append(P(T("S-mètre (lu par CAT), niveau d'entrée, S/N, tableau TX / RX (mode, largeur, débit, taille, écart "
-                 "de fréquence, transfert) et vignette avec l'indicatif du correspondant. La barre sous la fenêtre "
-                 "règle sa hauteur : la vignette grandit avec.",
+                 "de fréquence, transfert) et vignette avec l'indicatif du correspondant. La ligne <b>En écoute depuis</b> "
+                 "montre que la réception continue après une émission ou une longue attente.",
                  "S-meter (read by CAT), input level, S/N, TX / RX table (mode, width, rate, size, frequency offset, "
-                 "transfer) and thumbnail with the other station's callsign. The bar under the panel sets its height: "
-                 "the thumbnail grows with it.")))
-    s.append(P(T("30 dernières RX", "Last 30 RX"), "h2"))
+                 "transfer) and thumbnail with the other station's callsign. The <b>Listening since</b> line shows that "
+                 "reception goes on after a transmission or a long wait.")))
+    s.append(P(T("30 dernières RX et 30 dernières TX", "Last 30 RX and Last 30 TX"), "h2"))
     s.append(img(K + "galerie.jpg", 150))
     s += B(T(["Clic : l'image en grand. Clic droit : <b>Renvoyer cette image en TX</b> (elle repart entière sous votre "
               "indicatif), <b>Répondre avec cette image</b> (incrustée dans la vôtre), <b>Ajouter cette image à mon "
               "image TX</b>, Afficher.",
-              "« 30 dernières TX » : clic droit → Renvoyer cette image en TX (une station l'a ratée), Afficher."],
+              "Clic droit aussi : <b>Supprimer cette image</b>, ou <b>Vider la liste RX…</b> / <b>Vider la liste TX…</b> "
+              "(effacement définitif des fichiers, après confirmation)."],
              ["Click: the picture full size. Right-click: <b>Resend this image (TX)</b> (it goes out whole under your "
               "callsign), <b>Reply with this image</b> (inset in yours), <b>Add this image to my TX image</b>, Show.",
-              "\"Last 30 TX\": right-click → Resend this image (TX) (a station missed it), Show."]))
+              "Right-click too: <b>Delete this image</b>, or <b>Clear the RX list…</b> / <b>Clear the TX list…</b> "
+              "(files deleted for good, after confirmation)."]))
 
-    # ------------------------------------------------------------------ 5
+    # ------------------------------------------------------------------ 7
     s.append(PageBreak())
-    s.append(P(T("5. Envoyer une image", "5. Sending a picture"), "h1"))
-    s.append(img(K + "tx.jpg", 170, T("Onglet TX : l'image prête à partir.", "TX tab: the picture ready to go.")))
+    s.append(P(T("7. Envoyer une image", "7. Sending a picture"), "h1"))
+    s.append(img(K + "tx.jpg", 165, T("Onglet TX : l'image prête à partir.", "TX tab: the picture ready to go.")))
     s += N(T(["Choisissez l'image : bouton <b>Image…</b>, clic sur l'aperçu vide, clic droit → <b>Coller l'image "
               "(Ctrl+V)</b>, ou une image de « 30 dernières RX / TX ». Taille : Originale, 1920 … 640 px.",
-              "Décorez-la si vous voulez (ci-dessous), puis cliquez <b>ÉMISSION</b>.",
+              "Décorez-la si vous voulez (ci-dessous), puis cliquez <b>ÉMISSION</b>. Le bouton devient "
+              "<b>■ ARRÊTER</b> : un clic annule l'envoi ou coupe l'émission en cours.",
               "TxPix dépose l'image sur votre serveur, vérifie son lien public, puis émet la trame GMSK (6,8 s). "
-              "Le journal suit chaque étape."],
+              "Le journal suit chaque étape. La liste <b>Rx OK</b> repart de zéro : elle montre qui a reçu cette image."],
              ["Choose the picture: <b>Image…</b> button, click on the empty preview, right-click → <b>Paste image "
               "(Ctrl+V)</b>, or a picture from \"Last 30 RX / TX\". Size: Original, 1920 … 640 px.",
-              "Decorate it if you like (below), then click <b>TRANSMIT</b>.",
+              "Decorate it if you like (below), then click <b>TRANSMIT</b>. The button becomes <b>■ STOP</b>: a click "
+              "cancels the sending or cuts the transmission in progress.",
               "TxPix uploads the picture to your server, checks its public link, then sends the GMSK frame (6.8 s). "
-              "The event log follows each step."]))
-    s += tip(T("« Attendre fréquence libre » (sous la grille) retarde l'émission tant que la fréquence est occupée "
-               "(2 minutes au plus).",
-               "\"Wait for clear frequency\" (under the grid) delays the transmission while the frequency is "
-               "busy (2 minutes at most)."), TIP)
+              "The event log follows each step. The <b>Rx OK</b> list starts again from zero: it shows who received "
+              "this picture."]))
+    s.append(P(T("Attendre fréquence libre", "Wait for clear frequency"), "h2"))
+    s.append(P(T("Case sous la grille des boutons. Cochée, TxPix n'émet pas tant que la fréquence est occupée : une "
+                 "station de la liste est <b>en rouge</b> (en émission) sur la <b>même bande</b>, ou une trame TxPix est "
+                 "en cours de réception. Dès qu'elle est libre, TxPix attend encore 2 secondes puis émet ; au bout de "
+                 "5 minutes, il émet quand même. Le bruit de la bande ne bloque pas l'émission. ■ ARRÊTER annule l'attente.",
+                 "Box under the button grid. When ticked, TxPix does not transmit while the frequency is busy: a station "
+                 "in the list is <b>red</b> (transmitting) on the <b>same band</b>, or a TxPix frame is being received. "
+                 "As soon as it is clear, TxPix waits 2 more seconds then transmits; after 5 minutes it transmits "
+                 "anyway. Band noise does not block the transmission. ■ STOP cancels the wait.")))
     s.append(P(T("Décorer l'image à la souris", "Decorating the picture with the mouse"), "h2"))
     s += B(T(["Clic sur un logo, une image incrustée ou une bulle : il est choisi (cadre jaune) ; glisser pour le "
               "placer, molette pour la taille, Maj + molette pour tourner, Suppr pour l'enlever, double-clic sur un "
@@ -374,8 +512,8 @@ def build(lang):
               "<b>Logo</b> : votre logo (un PNG à fond transparent est posé sans cadre).",
               "<b>Bulles…</b> : parole, pensée, cri, cartouche, néon, bandeau défilant, émoticônes ; animées, "
               "l'image part en GIF animé (2 Mo au plus).",
-              "<b>Txt inclus</b> : le texte de « Envoi Texte » en bandeau sur l'image.",
-              "Les <b>GIF animés</b> partent toujours animés."],
+              "<b>Txt inclus</b> : le texte de « Envoi Texte » en bandeau sur l'image. Les <b>GIF animés</b> partent "
+              "toujours animés."],
              ["Click on a logo, inset picture or bubble: it is selected (yellow frame); drag to move it, wheel for "
               "the size, Shift + wheel to rotate, Del to remove, double-click a text to edit it; right-click: "
               "full menu.",
@@ -384,33 +522,36 @@ def build(lang):
               "<b>Logo</b>: your logo (a PNG with a transparent background is placed without a frame).",
               "<b>Bubbles…</b>: speech, thought, shout, cartouche, neon, scrolling banner, emoji; when animated, the "
               "picture goes out as an animated GIF (2 MB at most).",
-              "<b>Incl. text</b>: the text of \"Send Text\" as a banner on the picture.",
-              "<b>Animated GIFs</b> always go out animated."]))
+              "<b>Incl. text</b>: the text of \"Send Text\" as a banner on the picture. <b>Animated GIFs</b> always go "
+              "out animated."]))
     s.append(P(T("Les autres boutons", "The other buttons"), "h2"))
     s.append(table([[T("Bouton", "Button"), T("Rôle", "What it does")],
                     [T("Accord", "Tune"), T("porteuse de 3 s à la fréquence centrale (boîte d'accord, ALC)",
                                             "3 s carrier on the centre frequency (tuner, ALC)")],
                     ["ID", T("votre indicatif en CW (20 mots/min)", "your callsign in CW (20 wpm)")],
-                    [T("Envoi Texte", "Send Text"), T("message texte par radio (chapitre 7)", "text message by radio (chapter 7)")],
+                    [T("Envoi Texte", "Send Text"), T("message texte par radio, avec accusés (chapitre 9)",
+                                                      "text message by radio, with acknowledgements (chapter 9)")],
                     ["WAVE", T("fichiers WAV : begin.wav avant chaque émission, end.wav après, enregistrement du son reçu",
                                "WAV files: begin.wav before each transmission, end.wav after, recording of received audio")],
                     ["IMG/QSL", T("carte QSL : style, cadres, modèles, textes", "QSL card: style, frames, templates, texts")],
                     [T("Log Station", "Station Log"), T("journal des stations entendues", "log of the stations heard")],
                     [T("Dossier", "Folder"), T("ouvre le dossier des images reçues", "opens the received pictures folder")],
-                    ["⚙", T("Texte waterfall, Site web, Carte, Poste radio, Serveur, Apparence, Mode d'emploi, mise à jour…",
-                            "Waterfall text, Website, Map, Rig, Server, Appearance, User manual, update…")]], [32, 138]))
+                    ["⚙", T("Assistant de réglage, Texte waterfall, Site web, Carte, Poste radio, Serveur, Sites des stations, "
+                            "Mode d'emploi, Ma station, Mesurer la vitesse, Soutenir TxPix, mise à jour…",
+                            "Setup wizard, Waterfall text, Website, Map, Rig, Server, Station sites, User manual, My "
+                            "station, Measure speed, Support TxPix, update…")]], [32, 138]))
     s.append(Spacer(1, 6))
     s.append(KeepTogether([P(T("WAVE et Texte waterfall", "WAVE and Waterfall text"), "h2"),
-                           Table([[img(K + "wave.jpg", 82, raw=True), img(K + "wft.jpg", 66, raw=True)]],
+                           Table([[img(K + "wave.jpg", 82, raw=True), img(K + "wft.jpg", 62, raw=True)]],
                                  colWidths=[88 * mm, 80 * mm])]))
     s.append(P(T("Texte waterfall : un texte ou une image dessinés par des tonalités, lisibles sur la cascade des autres "
                  "stations ; « Sauve » en WAV, qui peut devenir begin.wav.",
                  "Waterfall text: a text or picture drawn with tones, readable on the other stations' waterfalls; "
                  "\"Save\" as a WAV, which can become begin.wav.")))
 
-    # ------------------------------------------------------------------ 6
+    # ------------------------------------------------------------------ 8
     s.append(PageBreak())
-    s.append(P(T("6. Stations en ligne, Rx OK et carte", "6. Stations online, Rx OK and map"), "h1"))
+    s.append(P(T("8. Stations en ligne, Rx OK, carte et sites", "8. Stations online, Rx OK, map and sites"), "h1"))
     s.append(P(T("Chaque TxPix ouvert se signale par Internet (indicatif, prénom, locator, fréquence, réception ou "
                  "émission) sur des serveurs MQTT publics. Réglages → « Internet : stations en ligne » pour couper ou "
                  "changer de serveur ; si le port 1883 est bloqué, TxPix essaie seul 8883, 8884 et 8000.",
@@ -425,51 +566,90 @@ def build(lang):
                     ["IMG / TXT / OK", T("ce que vous avez reçu d'elle : image, message, Rx OK",
                                          "what you received from it: picture, message, Rx OK")]], [50, 120]))
     s.append(Spacer(1, 6))
-    s += B(T(["Clic sur une station : son détail dans le Journal (prénom, fréquence, locator, heure, S/N, "
-              "« a reçu votre image »).",
-              "Liste <b>Rx OK</b> : « M0GRY  -5 dB  Pete », en couleur selon le report.",
-              "Voyant « 6 en ligne » en haut de la fenêtre."],
-             ["Click on a station: its details in the Event log (name, frequency, locator, time, S/N, "
-              "\"received your picture\").",
-              "<b>Rx OK</b> list: \"M0GRY  -5 dB  Pete\", coloured by report.",
-              "\"6 online\" light at the top of the window."]))
+    s += B(T(["Clic sur une station : son détail dans le Journal. Clic droit : carte, sites des stations, aller sur sa fréquence, vider la liste.",
+              "Liste <b>Rx OK</b> : « M0GRY  -5 dB  Pete », en couleur selon le report, pour l'image que vous venez "
+              "d'envoyer."],
+             ["Click on a station: its details in the Event log. Right-click: map, station sites, go to its frequency, clear the list.",
+              "<b>Rx OK</b> list: \"M0GRY  -5 dB  Pete\", coloured by report, for the picture you have just sent."]))
     s.append(P(T("Carte animée des Rx OK", "Animated Rx OK map"), "h2"))
-    s.append(img(K + "carte.jpg", 160))
+    s.append(img(K + "carte.jpg", 125))
     s += B(T(["Bouton <b>Carte</b> au-dessus de la liste Rx OK : les liaisons se dessinent depuis votre station, puis "
               "un cercle pulse sur chaque station ; couleurs selon le S/N.",
-              "Périodes Dernière heure / Aujourd'hui / Tout ; cases « Stations en ligne » et « Stations entendues "
-              "aussi » ; molette : zoom, glisser : déplacer, double-clic : toute la carte.",
-              "<b>Coller en TX</b> : la carte animée devient un GIF animé dans l'onglet TX, prêt à émettre "
-              "(environ 240 ko pour 8 stations ; réduisez la fenêtre pour un GIF plus léger)."],
+              "Périodes <b>Dernière image</b> (par défaut), Dernière heure, Aujourd'hui, Tout ; cases « Stations en "
+              "ligne » et « Stations entendues aussi » (décochées au départ) ; molette : zoom, glisser : déplacer, "
+              "double-clic : toute la carte.",
+              "<b>Coller en TX</b> : la carte animée devient un GIF animé dans l'onglet TX, prêt à émettre ; le GIF "
+              "est aussi rangé dans le dossier <b>Cartes Rx OK</b>."],
              ["<b>Map</b> button above the Rx OK list: the links are drawn from your station, then a circle pulses on "
               "each station; colours by S/N.",
-              "Periods Last hour / Today / All; \"Stations online\" and \"Heard stations too\" boxes; wheel: zoom, "
-              "drag: move, double-click: whole map.",
-              "<b>Paste to TX</b>: the animated map becomes an animated GIF in the TX tab, ready to send (about "
-              "240 KB for 8 stations; make the window smaller for a lighter GIF)."]))
-
-    # ------------------------------------------------------------------ 7
-    s.append(PageBreak())
-    s.append(P(T("7. Messages et traduction", "7. Messages and translation"), "h1"))
-    s.append(P(T("<b>Envoi Texte</b> envoie un court message par radio (trame GMSK). À la réception, il s'affiche dans "
-                 "l'onglet Messages ; avec « Traduire les messages reçus », il est traduit dans la langue de votre "
-                 "TxPix (Google Traduction, puis MyMemory, par Internet) : l'original reste affiché, la traduction en "
-                 "bleu dessous.",
-                 "<b>Send Text</b> sends a short message by radio (GMSK frame). On reception it shows in the Messages "
-                 "tab; with \"Translate received messages\", it is translated into your TxPix language (Google "
-                 "Translate, then MyMemory, over the Internet): the original stays, the translation in blue below.")))
-    s.append(P(T("8. Site web / Digi-Sites", "8. Website / Digi-Sites"), "h1"))
-    s.append(P(T("Comme HFImage et EasyPal : chaque image reçue peut être mise en ligne sur votre site sous le nom "
-                 "<b>image1</b> (les précédentes glissent : image2, image3…), avec un bandeau indicatif, date UTC et "
-                 "bande. Vos images émises vont dans TX1.jpg … TX5.jpg, et la page txpix.html les montre. Adresse à "
-                 "donner à Digi-Sites : &lt;lien public du dossier&gt;/image1. Réglages → « Site web / Digi-Sites… ».",
-                 "Like HFImage and EasyPal: each received picture can be put on your web site as <b>image1</b> (older "
-                 "ones move down: image2, image3…), with a banner showing callsign, UTC date and band. Your sent "
-                 "pictures go to TX1.jpg … TX5.jpg, shown by the txpix.html page. Address for Digi-Sites: "
-                 "&lt;public folder link&gt;/image1. Settings → \"Website / Digi-Sites…\".")))
+              "Periods <b>Last image</b> (default), Last hour, Today, All; \"Stations online\" and \"Heard stations "
+              "too\" boxes (unticked at first); wheel: zoom, drag: move, double-click: whole map.",
+              "<b>Paste to TX</b>: the animated map becomes an animated GIF in the TX tab, ready to send; the GIF is "
+              "also kept in the <b>Cartes Rx OK</b> folder."]))
+    s.append(P(T("Sites des stations", "Station sites"), "h2"))
+    s.append(img(K + "sites.jpg", 120))
+    s.append(P(T("⚙ → <b>Sites des stations…</b> : la dernière image reçue par TxPix chez chaque station qui publie "
+                 "son site (Réglages → Site web), relue toutes les minutes, avec la distance. Clic : l'image en grand ; "
+                 "« Ajouter une station… » pour en suivre une autre. Les images reçues par HFImage n'y sont pas mêlées.",
+                 "⚙ → <b>Station sites…</b>: the last picture received by TxPix at each station that publishes its "
+                 "site (Settings → Website), read again every minute, with the distance. Click: the picture full "
+                 "size; \"Add a station…\" to follow another one. Pictures received by HFImage are not mixed in.")))
 
     # ------------------------------------------------------------------ 9
-    s.append(P(T("9. Coupe-QRM et simulation", "9. QRM cutter and simulation"), "h1"))
+    s.append(PageBreak())
+    s.append(P(T("9. Messages texte et traduction", "9. Text messages and translation"), "h1"))
+    s.append(img(K + "texte.jpg", 130, T("La fenêtre Envoi Texte : le message, puis qui l'a reçu.",
+                                         "The Send Text window: the message, then who received it.")))
+    s += B(T(["<b>Envoi Texte</b> : 65 caractères au plus, boutons <b>CQ</b> et <b>73</b> tout prêts. <b>Envoyer le "
+              "texte seul</b> l'émet tout de suite (trame GMSK) ; « Inclure ce texte avec l'image » l'ajoute à la "
+              "prochaine image.",
+              "<b>Messages envoyés — reçus par</b> : les stations en TxPix 0.44 ou plus qui décodent votre message "
+              "renvoient un <b>accusé par Internet</b> (✓ indicatif, report, heure). Double-clic : le message en entier.",
+              "À la réception, le message s'affiche dans l'onglet Messages ; avec « Traduire les messages reçus », il "
+              "est traduit dans la langue de votre TxPix (Google Traduction, puis MyMemory) : l'original reste, la "
+              "traduction en bleu dessous."],
+             ["<b>Send Text</b>: 65 characters at most, ready-made <b>CQ</b> and <b>73</b> buttons. <b>Send text only</b> "
+              "sends it straight away (GMSK frame); \"Include this text with the image\" adds it to the next picture.",
+              "<b>Sent messages — received by</b>: stations running TxPix 0.44 or later that decode your message "
+              "send back an <b>acknowledgement over the Internet</b> (✓ callsign, report, time). Double-click: the "
+              "whole message.",
+              "On reception the message shows in the Messages tab; with \"Translate received messages\", it is "
+              "translated into your TxPix language (Google Translate, then MyMemory): the original stays, the "
+              "translation in blue below."]))
+
+    # ------------------------------------------------------------------ 10
+    s.append(P(T("10. Site web / Digi-Sites", "10. Website / Digi-Sites"), "h1"))
+    s.append(P(T("Comme HFImage et EasyPal : chaque image reçue peut être mise en ligne sur votre site, avec un bandeau "
+                 "indicatif, date UTC et bande. TxPix utilise ses propres noms de fichiers (<b>txpix1</b>, txpix2…), "
+                 "pour ne pas se mêler aux images d'HFImage. Vos images émises vont dans TX1.jpg … TX5.jpg, et la page "
+                 "txpix.html les montre. Réglages → « Site web / Digi-Sites… ».",
+                 "Like HFImage and EasyPal: each received picture can be put on your web site, with a banner showing "
+                 "callsign, UTC date and band. TxPix uses its own file names (<b>txpix1</b>, txpix2…), so as not to mix "
+                 "with HFImage's pictures. Your sent pictures go to TX1.jpg … TX5.jpg, shown by the txpix.html page. "
+                 "Settings → \"Website / Digi-Sites…\".")))
+
+    # ------------------------------------------------------------------ 11
+    s.append(P(T("11. TxPix et HFImage ensemble", "11. TxPix and HFImage together"), "h1"))
+    s.append(P(T("Les deux programmes peuvent rester ouverts en même temps sur le même poste :",
+                 "Both programs can stay open at the same time on the same rig:")))
+    s += B(T(["Dans HFImage : Réglages → Poste → « Partager le poste » (port 4532). HFImage garde le port COM.",
+              "Dans TxPix : fenêtre Poste radio → <b>Utiliser le poste d'HFImage</b>. Si le port COM est déjà pris "
+              "au lancement, TxPix passe tout seul par HFImage.",
+              "Si HFImage est déjà en émission, TxPix attend qu'il ait fini avant de passer en émission.",
+              "Serveur : même dossier possible ; TxPix range alors ses images dans un sous-dossier « txpix »."],
+             ["In HFImage: Settings → Rig → \"Share the rig\" (port 4532). HFImage keeps the COM port.",
+              "In TxPix: Rig window → <b>Use HFImage's rig</b>. If the COM port is already taken at start-up, TxPix "
+              "goes through HFImage by itself.",
+              "If HFImage is already transmitting, TxPix waits until it has finished before transmitting.",
+              "Server: the same folder is possible; TxPix then keeps its pictures in a \"txpix\" sub-folder."]))
+    s.append(img("../../images/txpix_et_hfimage.jpg", 95, T("TxPix et HFImage ouverts ensemble, le poste partagé "
+                                                             "(capture de F4GOP).",
+                                                             "TxPix and HFImage open together, sharing the rig "
+                                                             "(screenshot by F4GOP).")))
+
+    # ------------------------------------------------------------------ 12
+    s.append(PageBreak())
+    s.append(P(T("12. Coupe-QRM et simulation", "12. QRM cutter and simulation"), "h1"))
     s.append(P(T("Le <b>coupe-QRM</b> (Réglages → Carte son) mesure et soustrait les raies étroites qui tombent sur la "
                  "trame (porteuses, « birdies », CW) et efface tout ce qui est hors de la bande. Au banc d'essai (S/N "
                  "+3 dB) : porteuse 10 dB plus forte que le signal, 0 % → 95 % ; deux birdies, 0 % → 95 % ; CW, "
@@ -478,51 +658,83 @@ def build(lang):
                  "the frame (carriers, birdies, CW) and removes everything outside the band. On the test bench (S/N "
                  "+3 dB): carrier 10 dB stronger than the signal, 0 % → 95 %; two birdies, 0 % → 95 %; CW, 10 % → 65 %. "
                  "Without QRM it changes nothing. RTTY is not improved.")))
-    s.append(img(K + "simulation.jpg", 150, T(
+    s.append(img(K + "simulation.jpg", 140, T(
         "Onglet Simulation : la trame de l'image choisie passe dans un canal HF simulé (Bon, Moyen, Mauvais…).",
         "Simulation tab: the frame of the chosen picture goes through a simulated HF channel (Good, Moderate, Poor…)."),
         crop=(0, 0, 1240, 330)))
 
-    # ------------------------------------------------------------------ 10
-    s.append(PageBreak())
-    s.append(P(T("10. Apparence, langues et fenêtre", "10. Appearance, languages and window"), "h1"))
+    s.append(P(T("13. Apparence, langues et fenêtre", "13. Appearance, languages and window"), "h1"))
     s += B(T(["<b>Apparence</b> (Réglages) : police, taille, gras, couleur du texte, ambiances d'HFImage, thème "
               "selon la saison, boutons arrondis ou en relief. TxPix se relance en 2 à 3 secondes.",
               "<b>Langues</b> : Français, English, Deutsch, Español, Italiano, chinois, Русский.",
               "Séparateurs à faire glisser : largeur de la colonne de gauche, hauteur de la Réception, de la cascade, "
               "largeur Stations / Rx OK. « Disposition d'origine » remet tout comme au départ.",
-              "La croix demande « Fermer TxPix ? » ; pendant une émission, TxPix l'arrête et attend que le PTT soit "
-              "relâché."],
+              "Les fenêtres (carte, sites, poste…) sont gardées cachées une fois ouvertes : elles reviennent tout de "
+              "suite. La croix demande « Fermer TxPix ? » ; pendant une émission, TxPix l'arrête et attend que le PTT "
+              "soit relâché."],
              ["<b>Appearance</b> (Settings): font, size, bold, text colour, HFImage themes, seasonal theme, rounded "
               "or raised buttons. TxPix restarts in 2 to 3 seconds.",
               "<b>Languages</b>: Français, English, Deutsch, Español, Italiano, Chinese, Русский.",
               "Splitters to drag: width of the left column, height of the Reception panel and of the waterfall, "
               "width Stations / Rx OK. \"Default layout\" puts everything back.",
-              "The close button asks \"Close TxPix?\"; while transmitting, TxPix stops and waits for the PTT to be "
-              "released."]))
+              "Windows (map, sites, rig…) are kept hidden once opened: they come back at once. The close button asks "
+              "\"Close TxPix?\"; while transmitting, TxPix stops and waits for the PTT to be released."]))
 
-    s.append(P(T("11. Problèmes fréquents", "11. Common problems"), "h1"))
+    # ------------------------------------------------------------------ 14
+    s.append(PageBreak())
+    s.append(P(T("14. Dépannage", "14. Troubleshooting"), "h1"))
+    s.append(P(T("Le Journal et le Log", "The Event log and the Station log"), "h2"))
+    s += B(T(["Onglet <b>Journal</b> : tout ce que fait TxPix (envoi, téléchargement, CAT, serveur…), avec les durées. "
+              "C'est le premier endroit où regarder. Bouton <b>Effacer</b>.",
+              "Onglet <b>Log</b> : les stations entendues, Rx OK, messages ; « Exporter (CSV)… ». <b>Effacer le log…</b> "
+              "garde d'abord une copie dans le dossier <b>Sauvegardes du log</b>."],
+             ["<b>Event log</b> tab: everything TxPix does (sending, download, CAT, server…), with durations. It is "
+              "the first place to look. <b>Clear</b> button.",
+              "<b>Station log</b> tab: stations heard, Rx OKs, messages; \"Export (CSV)…\". <b>Clear the log…</b> first "
+              "keeps a copy in the <b>Sauvegardes du log</b> folder."]))
+    s.append(P(T("Mesurer la vitesse", "Measure speed"), "h2"))
+    s.append(Table([[img(K + "vitesse.jpg", 78, raw=True, crop=(0, 0, 640, 300)),
+                     P(T("⚙ → <b>Mesurer la vitesse…</b> : pendant 20 s, servez-vous de TxPix normalement. Le rapport "
+                         "montre le processeur utilisé, le décodeur (en marche puis en pause), le retard des clics et "
+                         "ce qui prend du temps. <b>Copier le rapport</b>, puis collez-le dans un message à F4GOP si "
+                         "TxPix vous semble lent.",
+                         "⚙ → <b>Measure speed…</b>: for 20 s, use TxPix normally. The report shows the processor used, "
+                         "the decoder (running then paused), the click delay and what takes time. <b>Copy report</b>, "
+                         "then paste it into a message to F4GOP if TxPix seems slow to you."))]],
+                   colWidths=[84 * mm, 86 * mm], style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    s.append(P(T("Problèmes fréquents", "Common problems"), "h2"))
     s.append(table([[T("Problème", "Problem"), T("Cause probable", "Likely cause"), T("Solution", "Solution")],
                     [T("ÉMISSION refusée : serveur", "TRANSMIT refused: server"),
                      T("serveur hybride non réglé", "hybrid server not set"),
-                     T("Réglages → Serveur hybride → Tester le serveur", "Settings → Hybrid server → Test the server")],
+                     T("⚙ → Assistant de réglage, étape 4", "⚙ → Setup wizard, step 4")],
+                    [T("« Tester le serveur » : lien public", "\"Test the server\": public link"),
+                     T("le lien ne montre pas le dossier du FTP", "the link does not show the FTP folder"),
+                     T("chapitre 4 ; ouvrir le lien dans un navigateur", "chapter 4; open the link in a browser")],
                     [T("Trame décodée, image non téléchargée", "Frame decoded, picture not downloaded"),
                      T("pas d'Internet, ou lien public faux chez l'émetteur", "no Internet, or wrong public link at the sender"),
                      T("voir le Journal ; l'émetteur teste son serveur", "see the Event log; the sender tests the server")],
                     [T("Rien dans la cascade", "Nothing on the waterfall"), T("mauvaise entrée audio ou Écoute arrêtée",
                                                                               "wrong audio input or Receive off"),
                      T("Réglages → Carte son → Actualiser ; allumer Écoute", "Settings → Sound card → Refresh; switch Receive on")],
-                    [T("Le poste ne passe pas en émission", "The rig does not transmit"), T("PTT", "PTT"),
-                     T("Réglages → Poste radio ; VOX : niveau d'émission", "Settings → Rig; VOX: TX level")],
+                    [T("Le poste ne passe pas en émission", "The rig does not transmit"), T("PTT, ou port COM pris par HFImage",
+                                                                                            "PTT, or COM port taken by HFImage"),
+                     T("Tester le PTT ; « Utiliser le poste d'HFImage »", "Test PTT; \"Use HFImage's rig\"")],
+                    [T("L'émission ne part pas", "Transmission does not start"),
+                     T("« Attendre fréquence libre » : une station émet sur la bande", "\"Wait for clear frequency\": a station is transmitting on the band"),
+                     T("attendre, ou ■ ARRÊTER et décocher la case", "wait, or ■ STOP and untick the box")],
+                    [T("S-mètre différent du poste", "S-meter differs from the rig"), T("étalonnage", "calibration"),
+                     T("Poste radio → Correction du S-mètre (dB)", "Rig → S-meter correction (dB)")],
                     [T("ALC qui bouge, signal large", "ALC moving, wide signal"), T("niveau trop fort", "level too high"),
                      T("baisser le niveau d'émission ; Tester la sortie (1 kHz)", "lower the TX level; Test output (1 kHz)")],
                     [T("Pas de stations en ligne", "No stations online"), T("case décochée ou port bloqué",
                                                                             "box unticked or port blocked"),
                      T("Réglages → Internet : stations en ligne ; voir le Journal", "Settings → Internet: stations online; see the Event log")],
+                    [T("TxPix lent", "TxPix slow"), T("PC chargé, carte ouverte", "busy PC, map open"),
+                     T("⚙ → Mesurer la vitesse, envoyer le rapport", "⚙ → Measure speed, send the report")],
                     [T("Pas de mise à jour proposée", "No update offered"), T("recherche coupée, ou programme dans Program Files",
                                                                               "check switched off, or program in Program Files"),
                      T("⚙ → Rechercher une mise à jour ; déplacer le dossier", "⚙ → Check for updates; move the folder")]],
-                   [52, 52, 66]))
+                   [52, 56, 62]))
     s.append(Spacer(1, 8))
     s.append(P(T("Diagnostic : <b>TxPix_F4GOP.exe --selftest rapport.txt</b> (modem, carte son, images, interface, SSL).",
                  "Diagnostics: <b>TxPix_F4GOP.exe --selftest report.txt</b> (modem, sound card, pictures, interface, SSL).")))
@@ -533,6 +745,10 @@ def build(lang):
                  "TxPix F4GOP — © 2026 Denis F4GOP — free software under the <b>GNU GPL v3</b> licence. Rig control and FTP "
                  "upload: HFImage F4GOP modules. Emoji: Twemoji (© Twitter, Inc. and contributors, CC-BY 4.0). Map: "
                  "Natural Earth. Written by F4GOP with the help of the Claude artificial intelligence (Anthropic).")))
+    s.append(P(T("TxPix est gratuit. Si vous souhaitez soutenir son développement : ⚙ → <b>Soutenir TxPix (don)…</b> "
+                 "(paypal.me/F4GOP). Merci !",
+                 "TxPix is free. If you would like to support its development: ⚙ → <b>Support TxPix (donation)…</b> "
+                 "(paypal.me/F4GOP). Thank you!")))
     s.append(P("F4GOP — Denis — f4gop.denis@gmail.com<br/>%s<br/>73 !" % REPO))
 
     doc = Doc(out, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=20 * mm, bottomMargin=18 * mm,

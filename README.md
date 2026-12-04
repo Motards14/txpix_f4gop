@@ -79,7 +79,7 @@ Les deux programmes tournent en même temps sur le même poste : HFImage garde l
 ## Démarrage rapide (Kenwood TS-890 / TS-990)
 
 1. Poste en **LSB** ou **USB** sur la fréquence, source audio de DATA SEND = **USB Audio**, **DATA VOX sur OFF**.
-2. Lancez TxPix, puis l'onglet **Réglages** :
+2. Lancez TxPix : au premier lancement, l'**assistant de réglage** vous guide en 5 étapes (station, carte son, poste, serveur, image d'essai) ; il se relance par ⚙ → **Assistant de réglage…**. Ou bien, onglet **Réglages** :
    - indicatif, prénom et locator ;
    - sortie « Haut-parleurs (USB Audio CODEC) », entrée « Microphone (USB Audio CODEC) » ;
    - **Régler le poste radio…** : « Kenwood (détection automatique) », port COM virtuel du poste, 115200 bauds, PTT **CAT**, source audio **Arrière / Data** ;
@@ -92,7 +92,7 @@ Les deux programmes tournent en même temps sur le même poste : HFImage garde l
 ## Important
 
 - TxPix demande **TxPix des deux côtés**, de préférence à jour. Pour échanger avec EasyPal ou QSSTV, utilisez [HFImage F4GOP](https://github.com/f4gopdenis-cyber/HFImage_F4GOP).
-- Il faut un **hébergement web avec accès FTP** (celui de votre site ou de votre radio-club) : c'est là que part l'image.
+- Il faut un **hébergement web avec accès FTP** (celui de votre site ou de votre radio-club, ou QSL.net, gratuit pour les radioamateurs) : c'est là que part l'image. Le mode d'emploi a un chapitre « Quel hébergement choisir ? ».
 - La liste des stations en ligne passe par un serveur MQTT public (`broker.hivemq.com`). Elle ne partage que l'indicatif, le prénom, le locator, la fréquence, l'état émission / réception, la version et, si vous l'avez activé, l'adresse de votre dernière image reçue. On peut la désactiver dans **Réglages → Stations en ligne**.
 - Diagnostic : `TxPix_F4GOP.exe --selftest rapport.txt` (modem, cartes son, accès Internet, certificats).
 

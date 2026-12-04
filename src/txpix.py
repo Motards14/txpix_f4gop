@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.44.13"
+VERSION = "0.45"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1378,6 +1378,7 @@ class App(ctk.CTk):
         self._lazy_pages = {"Simulation": self._page_sim, "Réglages": self._page_settings}   # 0.34 : au 1er clic
         self._page_gens = {}                      # 0.44.4 : pages en cours de préparation
         self.after(5000, self._prebuild_pages)
+        self.after(1500, self._first_run_wizard)          # 0.45 : assistant au premier lancement
         _set = self.tabs.set
         self.tabs.set = lambda name: (self._ensure_page(name), _set(name))
         self.msgbox = ctk.CTkTextbox(self.tabs.tab("Messages"), font=ctk.CTkFont(family="Consolas", size=13),
@@ -5555,9 +5556,27 @@ class App(ctk.CTk):
             self.wf.winfo_width(), self.wf.winfo_height()))
         return "\n".join(L) + "\n"
 
+    def setup_wizard(self):
+        """0.45 : assistant de réglage en 5 étapes (station, carte son, poste, serveur, résumé)."""
+        w = getattr(self, "_wizard", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        import wizard
+        self._wizard = wizard.SetupWizard(self)
+
+    def _first_run_wizard(self):
+        if os.environ.get("TXPIX_NODIALOG") or self.conf.get("wizard_done"):
+            return
+        if self.callsign() and self.conf.get("hyb", {}).get("host"):
+            return                                # station déjà réglée : pas d'assistant
+        self.setup_wizard()
+
     def gear_menu(self):
         """Menu de la roue crantée (⚙) : les fonctions moins courantes."""
         m = tk.Menu(self, tearoff=0)
+        m.add_command(label="Assistant de réglage…", command=self.setup_wizard)             # 0.45
+        m.add_separator()
         m.add_command(label="Texte waterfall…", command=self.wft_dialog)
         m.add_command(label="Site web / Digi-Sites…", command=self.web_dialog)
         m.add_command(label="Carte des Rx OK", command=self.open_map)
