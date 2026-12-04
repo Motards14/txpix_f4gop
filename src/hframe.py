@@ -42,6 +42,8 @@ caractères parmi A-Z 0-9 /).
            26-55 lien (30 octets au plus)
   Rx OK  : 0 = 0xB2 ; 1-4 CRC32 ; 5-11 qui a reçu ; 12-18 l'émetteur ; 19 S/N ; 20-23 locator
   Texte  : 0 = 0xB3 ; 1-7 indicatif ; 8 longueur ; 9-55 texte (47 octets au plus)
+  Long texte (0.46.4), un morceau par trame, 4 au plus : 0 = 0xB4 ; 1-7 indicatif ; 8-9 numéro du
+           message ; 10 morceau (4 bits) et nombre de morceaux (4 bits) ; 11 longueur ; 12-55 texte
 """
 import time
 import zlib
@@ -61,7 +63,10 @@ EXTS = ["jpg", "png", "gif", "webp", "bmp", "tif"]
 
 
 FRAME3 = modem.FRAME3_BYTES            # 0.46 : 56 octets
-T3_IMG, T3_OK, T3_TXT = 0xB1, 0xB2, 0xB3
+T3_IMG, T3_OK, T3_TXT, T3_PART = 0xB1, 0xB2, 0xB3, 0xB4
+PART_MAX = FRAME3 - 12                   # 0.46.4 : 44 octets de texte par morceau
+PARTS_MAX = 4
+TEXT_LONG_MAX = PART_MAX * PARTS_MAX     # 176 octets
 URL3_MAX = FRAME3 - 26
 TEXT3_MAX = FRAME3 - 9
 _CALLSET = "\0ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/"
@@ -259,8 +264,49 @@ def encode_text(my_call: str, text: str) -> bytes:
     return body.ljust(FRAME, b"\0")
 
 
+def _utf8_chunks(raw, size):
+    """Coupe en morceaux de « size » octets au plus, jamais au milieu d'une lettre accentuée."""
+    out = []
+    while raw:
+        k = min(size, len(raw))
+        while k < len(raw) and (raw[k] & 0xC0) == 0x80:     # octet de suite UTF-8 : on recule
+            k -= 1
+        out.append(raw[:k])
+        raw = raw[k:]
+    return out
+
+
+def encode_text_parts(my_call: str, text: str) -> list:
+    """0.46.4 : un message -> liste de trames. 65 octets au plus : une trame (comme avant) ;
+    au-delà : 2 à 4 morceaux de 44 octets (176 octets au plus, la fin est coupée au-delà)."""
+    raw = text.strip().encode("utf-8")
+    if len(raw) <= TEXT_MAX:
+        return [encode_text(my_call, text)]
+    chunks = _utf8_chunks(raw, PART_MAX)[:PARTS_MAX]
+    full = b"".join(chunks)
+    mid = zlib.crc32(file_call(my_call).encode() + b"|" + full) & 0xFFFF
+    out = []
+    for i, ch in enumerate(chunks):
+        body = (bytes([T3_PART]) + pack_call7(my_call) + mid.to_bytes(2, "big") +
+                bytes([(i << 4) | len(chunks), len(ch)]) + ch)
+        out.append(body.ljust(FRAME3, b"\0"))
+    return out
+
+
+def text_of_parts(parts: list) -> str:
+    """Texte complet d'une liste de trames (celui qui part vraiment)."""
+    d = [decode(p) for p in parts]
+    if d[0]["type"] == "text":
+        return d[0]["text"]
+    return b"".join(x["chunk"] for x in d).decode("utf-8", "replace")
+
+
 def _decode3(p):
     t = p[0]
+    if t == T3_PART:
+        n = min(p[11], PART_MAX)
+        return {"type": "textpart", "from": unpack_call7(p[1:8]), "id": int.from_bytes(p[8:10], "big"),
+                "idx": p[10] >> 4, "n": max(1, p[10] & 0x0F), "chunk": bytes(p[12:12 + n])}
     if t == T3_TXT:
         n = min(p[8], TEXT3_MAX)
         return {"type": "text", "from": unpack_call7(p[1:8]), "text": p[9:9 + n].decode("utf-8", "replace")}

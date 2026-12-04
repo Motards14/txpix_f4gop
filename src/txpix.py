@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.3"
+VERSION = "0.46.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -880,6 +880,7 @@ class App(ctk.CTk):
         import collections
         self.rx_hist = collections.deque(maxlen=int(15 * 60 * 10))   # 15 min de réception (blocs de 0,1 s)
         self.seen_txt = {}
+        self.txt_parts = {}       # 0.46.4 : morceaux des longs messages (indicatif, numéro) -> état
         # 0.44 : messages envoyés et leurs accusés (comme HFImage) : id -> {text, t, acks {call: [snr, t]}}
         self.sent_msgs = {}
         for m in (self.conf.get("sent_msgs") or [])[-50:]:
@@ -4488,7 +4489,8 @@ class App(ctk.CTk):
 
     def _tx_frames(self, payload, n, what, wrap_wav=True):
         b, fc, lvl = self.baud(), int(self.v_fc.get()), float(self.v_lvl.get())
-        tx = modem.TxStream(modem.transmission_bits([payload] * n, b), b, fc, fs=FS_CARD, amplitude=lvl)
+        frames = list(payload) * n if isinstance(payload, list) else [payload] * n   # 0.46.4 : long message
+        tx = modem.TxStream(modem.transmission_bits(frames, b), b, fc, fs=FS_CARD, amplitude=lvl)
         return self._transmit(tx.read(tx.total), what, wrap_wav)
 
     def stop_tx(self):
@@ -4565,17 +4567,17 @@ class App(ctk.CTk):
         if not text or self.tx_busy:
             return
         nb = len(text.encode("utf-8"))
-        if nb > hframe.TEXT_MAX:                  # 0.46.2 : avant, la fin était coupée sans rien dire
+        if nb > hframe.TEXT_LONG_MAX:             # 0.46.2 : avant, la fin était coupée sans rien dire
             messagebox.showwarning("TxPix", tr("Message trop long : {0} octets pour {1} au plus.\n"
                                                "Les lettres accentuées (é, è, à…) comptent pour 2.\n"
-                                               "Raccourcissez-le un peu.").format(nb, hframe.TEXT_MAX),
+                                               "Raccourcissez-le un peu.").format(nb, hframe.TEXT_LONG_MAX),
                                    parent=getattr(self, "_txt_win", None) or self)
             return
         if not self.callsign():
             messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
             return
-        payload = hframe.encode_text(self.callsign(), text)
-        sent = hframe.decode(payload)["text"]
+        payload = hframe.encode_text_parts(self.callsign(), text)    # 0.46.4 : 1 à 4 trames
+        sent = hframe.text_of_parts(payload)
         self._last_sent_text = text
         self._message(self.callsign(), sent, mine=True)
         self.tabs.set("Messages")                 # 0.46.1 : on voit tout de suite le message parti
@@ -4585,7 +4587,8 @@ class App(ctk.CTk):
         for k in list(self.sent_msgs)[:-50]:
             del self.sent_msgs[k]
         self._save_msgs()
-        self._start_tx(self._tx_frames, payload, 1, "texte « %s »" % sent[:30])
+        self._start_tx(self._tx_frames, payload, 1, "texte « %s »" % sent[:30] +
+                       (" (%d trames)" % len(payload) if len(payload) > 1 else ""))
 
     # ------------------------------------------------- 0.44 : envoi texte avec accusés (comme HFImage)
     @staticmethod
@@ -4726,7 +4729,7 @@ class App(ctk.CTk):
         w.transient(self)
         w.geometry(self.conf.get("txt_geom") or "760x500")
         w.minsize(560, 380)
-        c = card(w, "Texte à envoyer (65 caractères au plus)", C_ACCENT)
+        c = card(w, "Texte à envoyer (176 octets au plus)", C_ACCENT)
         c.pack(padx=12, pady=(12, 6), fill="x")
         box = self._txt_box = ctk.CTkTextbox(c, height=80, fg_color=C_CARD2, text_color=C_TEXT, wrap="word")
         box.pack(padx=12, pady=(6, 0), fill="x")
@@ -4735,11 +4738,17 @@ class App(ctk.CTk):
         cnt.pack(anchor="e", padx=12)
 
         def count(_=None):
-            n = len(box.get("1.0", "end").strip().encode("utf-8"))
-            cnt.configure(text="%d / %d" % (n, hframe.TEXT_MAX),
-                          text_color=C_TX if n > hframe.TEXT_MAX else C_MUTED)
+            t = " ".join(box.get("1.0", "end").split())
+            n = len(t.encode("utf-8"))
+            txt = "%d / %d %s" % (n, hframe.TEXT_LONG_MAX, tr("octets"))
+            if t and n <= hframe.TEXT_LONG_MAX:       # 0.46.4 : nombre de trames et durée
+                ps = hframe.encode_text_parts(self.callsign() or "F4GOP", t)
+                secs = len(modem.transmission_bits(ps, modem.BAUD)) / modem.BAUD
+                txt += "  ·  " + tr("{0} trame(s)").format(len(ps)) + "  ·  %.0f s" % secs
+            cnt.configure(text=txt, text_color=C_TX if n > hframe.TEXT_LONG_MAX else C_MUTED)
             self.conf["msg"] = " ".join(box.get("1.0", "end").split())     # 0.44.1 : une seule ligne
         box.bind("<KeyRelease>", count)
+        self._txt_count = count                   # 0.46.4 : appelé après « Répondre… »
         box.bind("<Return>", lambda e: "break")     # 0.44.1 : pas de retour à la ligne (message d'une ligne)
         box.bind("<KP_Enter>", lambda e: "break")
         count()
@@ -5349,6 +5358,50 @@ class App(ctk.CTk):
             self.rx_chunks += 1 + len(more)
             time.sleep(0.002)                     # 0.44.3 : on laisse la main à l'affichage (clics)
 
+    def _text_done(self, call, text, snr, local):
+        """Message complet (une trame, ou les morceaux rassemblés) : affiché, accusé de réception."""
+        k = (call, text)
+        if time.time() - self.seen_txt.get(k, 0) > 300:
+            self.seen_txt[k] = time.time()
+            self.ui(self._message, call or "?", text, False, snr)
+            self.ui(self._add_station, call or "?", snr, None, "TXT")
+            if local is None:
+                self.ui(self._ack_text, call, text, snr)          # 0.44
+
+    def _got_part(self, ann, snr, local):
+        """0.46.4 : morceaux d'un long message ; complet -> affiché ; sinon, au bout d'un moment, ce qui
+        est arrivé, avec « […] » à la place des morceaux perdus (sans accusé de réception)."""
+        key = (ann["from"], ann["id"])
+        now = time.time()
+        for k in [k for k, v in self.txt_parts.items() if now - v["t"] > 600]:
+            del self.txt_parts[k]
+        st = self.txt_parts.setdefault(key, dict(n=ann["n"], parts={}, t=now, snr=[], done=False, partial=False))
+        st["t"] = now
+        st["parts"][ann["idx"]] = ann["chunk"]
+        if snr is not None:
+            st["snr"].append(snr)
+        mean = (sum(st["snr"]) / len(st["snr"])) if st["snr"] else None
+        if len(st["parts"]) >= st["n"] and not st["done"]:
+            st["done"] = True
+            text = b"".join(st["parts"][i] for i in range(st["n"])).decode("utf-8", "replace")
+            self._text_done(ann["from"], text, mean, local)
+            return
+        if not st["done"]:
+            wait = int(((st["n"] - ann["idx"]) * 6.0 + 8) * 1000)      # fin prévue des morceaux + marge
+            self.ui(self.after, wait, lambda: self._part_timeout(key, local))
+
+    def _part_timeout(self, key, local):
+        st = self.txt_parts.get(key)
+        if not st or st["done"] or st["partial"] or time.time() - st["t"] < 6:
+            return
+        st["partial"] = True
+        text = " ".join(st["parts"][i].decode("utf-8", "replace") if i in st["parts"] else "[…]"
+                        for i in range(st["n"]))
+        mean = (sum(st["snr"]) / len(st["snr"])) if st["snr"] else None
+        self._message(key[0] or "?", text + "   (" + tr("{0} morceau(x) sur {1}").format(len(st["parts"]), st["n"]) + ")",
+                      False, mean)
+        self._add_station(key[0] or "?", mean, None, "TXT")
+
     def _on_frame(self, fr, local, snr=None):
         if local is None:
             self._last_frame_t = time.time()      # 0.44.7 : « Attendre fréquence libre »
@@ -5357,19 +5410,16 @@ class App(ctk.CTk):
         except Exception as e:
             self.ui(self.log, "Trame ignorée : %s" % e)
             return
-        if ann["type"] in ("rxok", "text"):
+        if ann["type"] in ("rxok", "text", "textpart"):
             self.ui(self._frame_seen, fr, snr, None)
+        if ann["type"] == "textpart":                  # 0.46.4 : un morceau d'un long message
+            self._got_part(ann, snr, local)
+            return
         if ann["type"] == "rxok":
             self.ui(self._got_rxok, ann)
             return
         if ann["type"] == "text":
-            k = (ann["from"], ann["text"])
-            if time.time() - self.seen_txt.get(k, 0) > 300:
-                self.seen_txt[k] = time.time()
-                self.ui(self._message, ann["from"] or "?", ann["text"], False, snr)
-                self.ui(self._add_station, ann["from"] or "?", snr, None, "TXT")
-                if local is None:
-                    self.ui(self._ack_text, ann["from"], ann["text"], snr)          # 0.44
+            self._text_done(ann["from"], ann["text"], snr, local)
             return
         ann["snr"] = snr
         call = ann["callsign"] or "?"

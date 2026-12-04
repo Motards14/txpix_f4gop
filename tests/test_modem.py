@@ -103,6 +103,18 @@ class TestTrameCourte(unittest.TestCase):
         p = H.encode_text("F4GOP", long_txt)
         self.assertEqual((len(p), H.decode(p)["text"]), (80, long_txt))
 
+    def test_long_message(self):
+        """0.46.4 : message de plus de 65 octets en 2 à 4 morceaux, coupés entre deux lettres."""
+        import hframe as H
+        t = "M7WUV de F4GOP : merci beaucoup de votre réponse et merci pour vos essais du programme"
+        ps = H.encode_text_parts("F4GOP", t)
+        self.assertEqual((len(ps), H.text_of_parts(ps)), (2, t))
+        self.assertTrue(all(len(p) == 56 for p in ps))
+        ps = H.encode_text_parts("F4GOP", "é" * 100)
+        self.assertEqual(len(ps), 4)
+        self.assertEqual(H.text_of_parts(ps), "é" * 88)
+        self.assertEqual(len(H.encode_text_parts("F4GOP", "x" * 60)), 1)
+
     def test_courte_faible(self):
         import hframe as H
         pl = H.encode("M7WUV", 1, 2, "https://x.org/t/", 1764680000, "jpg", "IO92")

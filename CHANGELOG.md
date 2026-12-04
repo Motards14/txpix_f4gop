@@ -1,5 +1,17 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.4 — messages plus longs
+- Un message peut faire **176 octets** (avant 65) : au-delà de 65, il part en 2 à 4 trames courtes à
+  la suite (environ 6 s chacune, même sensibilité que la trame de la 0.46). Exemple : 87 octets =
+  2 trames, environ 12 s.
+- Fenêtre Envoi texte : le compteur montre les octets, le nombre de trames et la durée.
+- Réception : les morceaux sont rassemblés et le message s'affiche en entier ; un morceau perdu est
+  remplacé par « […] » (avec « 2 morceaux sur 3 »), sans accusé de réception. L'accusé part quand
+  le message est complet.
+- Les messages de 65 octets au plus partent comme avant (lisibles par toutes les stations en 0.46).
+  Les longs messages ne sont lus que par les stations en 0.46.4 ou plus.
+- « Répondre… » : le compteur est aussitôt à jour.
+
 ## Version 0.46.3 — fenêtre « Message reçu » et Répondre
 - Fenêtre **Message reçu**, reprise d'HFImage : s'ouvre quand un correspondant envoie un message
   (indicatif, heure locale et UTC, S/N, message en entier et sa traduction), ◀ ▶ pour les messages

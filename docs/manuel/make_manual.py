@@ -616,9 +616,11 @@ def build(lang):
               "message et traduction, ◀ ▶ pour les messages précédents, cases « Ouvrir à chaque message reçu », "
               "« Bip », « Traduire ». <b>Répondre…</b> ouvre Envoi texte avec « F4EKQ de F4GOP : » déjà écrit ; "
               "aussi par clic droit sur un message reçu de l'onglet Messages.",
-              "Le message tient en 65 octets : les lettres accentuées comptent pour 2. Trop long, TxPix le refuse au "
-              "lieu de le couper. Dans la fenêtre Envoi texte, clic droit sur un message envoyé : <b>Supprimer ce "
-              "message</b> ; bouton <b>Tout effacer…</b>."],
+              "Un message peut faire <b>176 octets</b> (les lettres accentuées comptent pour 2) : au-delà de 65, il "
+              "part en 2 à 4 trames à la suite (environ 6 s chacune) ; le compteur montre les octets, les trames et "
+              "la durée. À la réception, les morceaux sont rassemblés ; un morceau perdu est remplacé par « […] ». "
+              "Trop long, TxPix le refuse au lieu de le couper. Dans la fenêtre Envoi texte, clic droit sur un "
+              "message envoyé : <b>Supprimer ce message</b> ; bouton <b>Tout effacer…</b>."],
              ["<b>Send Text</b>: 65 characters at most, ready-made <b>CQ</b> and <b>73</b> buttons. <b>Send text only</b> "
               "sends it straight away (GMSK frame); \"Include this text with the image\" adds it to the next picture.",
               "<b>Sent messages — received by</b>: stations running TxPix 0.44 or later that decode your message "
@@ -632,9 +634,11 @@ def build(lang):
               "message and translation, ◀ ▶ for earlier messages, \"Open on each received message\", \"Beep\", "
               "\"Translate\" boxes. <b>Reply…</b> opens Send Text with \"F4EKQ de F4GOP : \" already written; also by "
               "right-clicking a received message in the Messages tab.",
-              "A message holds 65 bytes: accented letters count as 2. If it is too long, TxPix refuses it instead of "
-              "cutting it. In the Send Text window, right-click a sent message: <b>Delete this message</b>; "
-              "<b>Clear all…</b> button."]))
+              "A message can be <b>176 bytes</b> long (accented letters count as 2): beyond 65, it goes out in 2 to "
+              "4 frames in a row (about 6 s each); the counter shows the bytes, frames and duration. On reception "
+              "the parts are put back together; a lost part is replaced by \"[…]\". If it is too long, TxPix refuses "
+              "it instead of cutting it. In the Send Text window, right-click a sent message: <b>Delete this "
+              "message</b>; <b>Clear all…</b> button."]))
 
     # ------------------------------------------------------------------ 10
     s.append(P(T("10. Site web / Digi-Sites", "10. Website / Digi-Sites"), "h1"))

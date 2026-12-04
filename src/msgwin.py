@@ -212,5 +212,7 @@ def start_reply(app, call, parent=None):
     box.delete("1.0", "end")
     box.insert("1.0", head)
     box.mark_set("insert", "end-1c")
-    box.event_generate("<KeyRelease>")          # compteur d'octets à jour
+    cnt = getattr(app, "_txt_count", None)        # compteur d'octets, trames et durée à jour
+    if cnt:
+        cnt()
     box.focus_set()
