@@ -70,6 +70,28 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestCombinaison(unittest.TestCase):
+    """TxPix 0.45.1 : annonce 3× à -7 dB : aucune copie seule ne passe, les copies additionnées oui."""
+
+    def test_trois_copies(self):
+        import numpy as np
+        import modem as M
+        import hframe
+        pl = hframe.encode("M7WUV", 123456, 0x1234ABCD, "https://x.org/t/", 1764680000, "jpg", "IO92")
+        tx = M.TxStream(M.transmission_bits([pl] * 3, M.BAUD), M.BAUD, 1500.0, fs=M.FS, amplitude=0.3)
+        sig = np.asarray(tx.read(tx.remaining())).ravel()
+        sigma = np.sqrt(np.mean(sig ** 2) / 10 ** (-7.5 / 10) * (M.FS / 2) / 2500)
+        x = np.concatenate([np.zeros(M.FS), sig, np.zeros(2 * M.FS)])
+        x = x + np.random.default_rng(7).normal(0, sigma, len(x))
+        c0 = M.PROF.get("n_combinées", 0)
+        d = M.StreamDemod(M.BAUD, 1500.0)
+        out = []
+        for i in range(0, len(x), M.FS // 10):
+            out += d.feed(x[i:i + M.FS // 10])
+        self.assertTrue(any(o["payload"] == pl for o in out))
+        self.assertGreater(M.PROF.get("n_combinées", 0), c0)
+
+
 class TestEssaisDansLeBruit(unittest.TestCase):
     """TxPix 0.44.7 : dans le bruit seul, presque aucun décodage complet (mot de synchro vérifié
     avant), et une trame à -4 dB toujours décodée."""

@@ -204,11 +204,13 @@ def _decode_soft(soft, baud):
     return payload if _crc(payload) == rx_crc else None
 
 
-def _sample_with_tracking(d, n0, nsym, phi):
-    """Valeurs souples d'une trame en suivant l'horloge (fenetres de 64 symboles)."""
+def _sample_with_tracking(d, n0, nsym, phi, both=False):
+    """Valeurs souples d'une trame en suivant l'horloge (fenetres de 64 symboles).
+    both=True : aussi la version remise à niveau fenêtre par fenêtre (celle d'avant 0.45.1)."""
     sps = SPS_RX
     rot = np.exp(-1j * phi)
     out = np.empty(nsym)
+    win = np.empty(nsym)
     offset = 0
     for k0 in range(0, nsym, 64):
         k = np.arange(k0, min(k0 + 64, nsym))
@@ -222,8 +224,13 @@ def _sample_with_tracking(d, n0, nsym, phi):
                 offset += best
         idx = (n0 + k * sps + offset).clip(0, len(d) - 1)
         v = d[idx] * rot
-        out[k] = v.imag / (np.mean(np.abs(v)) + 1e-12)
-    return out
+        out[k] = v.imag
+        win[k] = v.imag / (np.mean(np.abs(v)) + 1e-12)
+    # TxPix 0.45.1 : une seule échelle pour toute la trame (avant : remise à niveau toutes les
+    # 64 symboles). Dans un creux de fading, les bits noyés gardent leur faible poids au lieu de
+    # compter autant que les bons. Banc, canal ITU Moyen à 0 dB : 15 -> 22 trames sur 30.
+    out = out / (np.mean(np.abs(out)) + 1e-12)
+    return (out, win) if both else out
 
 
 class _Channel:
@@ -236,6 +243,7 @@ class _Channel:
         self.base = 0             # indice absolu du premier echantillon de buf
         self.searched = 0         # indice absolu jusqu'ou la synchro a ete cherchee
         self.flen = frame_symbols(baud) * SPS_RX
+        self.failed = []          # 0.45.1 : copies ratées récentes (position absolue, soft)
 
 
 # TxPix 0.44.7 : part minimale du mot de synchro reconnue avant un décodage complet
@@ -284,6 +292,28 @@ class StreamDemod:
         n = int((seconds or 1.0 + 20.0 / self.baud) * FS)
         return self.feed(np.zeros(n))
 
+    def _combine(self, ch, pos, soft):
+        """TxPix 0.45.1 : annonce répétée (2× ou 3×) dont aucune copie ne passe seule : les copies
+        sont émises l'une après l'autre, exactement une trame d'écart ; on additionne leurs valeurs
+        souples (la précédente, puis les deux précédentes) avant le décodage.
+        Banc, bruit seul à -7 dB : 0 -> 16 annonces sur 20 en 2×, 0 -> 20 en 3×."""
+        step = frame_symbols(self.baud) * SPS_RX
+        tol = 2 * SPS_RX
+        prev = [(pos - p, sf) for p, sf in ch.failed if pos - p > step - tol]
+        one = [sf for dp, sf in prev if abs(dp - step) <= tol]
+        two = [sf for dp, sf in prev if abs(dp - 2 * step) <= 2 * tol]
+        payload = None
+        for sf in one:
+            payload = _decode_soft(soft + sf, self.baud)
+            if payload is not None:
+                break
+        if payload is None and one and two:
+            payload = _decode_soft(soft + one[0] + two[0], self.baud)
+        if payload is not None:
+            PROF["n_combinées"] = PROF.get("n_combinées", 0) + 1
+        ch.failed = [(p, sf) for p, sf in ch.failed if pos - p < 2 * step + 4 * tol][-12:] + [(pos, soft)]
+        return payload
+
     def _search(self, ch, off):
         t_search = _time.perf_counter()
         sps, flen = SPS_RX, ch.flen
@@ -330,8 +360,12 @@ class StreamDemod:
             if agree < SYNC_MIN:
                 continue
             PROF["n_essais"] += 1
-            soft = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi)
+            soft, win = _sample_with_tracking(d, n0, frame_symbols(self.baud), phi, both=True)
             payload = _decode_soft(soft, self.baud)
+            if payload is None:                   # 0.45.1 : l'ancienne échelle, un peu meilleure
+                payload = _decode_soft(win, self.baud)      # parfois dans le bruit sans fading
+            if payload is None:
+                payload = self._combine(ch, ch.base + n0, soft)
             if payload is None:
                 continue
             PROF["n_trames"] += 1

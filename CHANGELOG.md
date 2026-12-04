@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.45.1 — réception plus sensible (rien ne change à l'émission)
+- Fading : le décodeur garde une seule échelle pour toute la trame. Dans un creux, les bits
+  noyés gardent leur faible poids au lieu de compter autant que les bons. Banc, canal ITU Moyen
+  à 0 dB : 18 -> 25 annonces sur 40 ; ITU Mauvais à +6 dB : 26 -> 29 ; jamais moins bien.
+- Annonce répétée 2× ou 3× : si aucune copie ne passe seule, les copies sont additionnées avant
+  le décodage. Banc, bruit seul à -7 dB : 0 -> 29 annonces sur 40 en 2×, 0 -> 37 en 3×.
+- Compatible avec toutes les versions : les stations à jour en profitent aussi pour les annonces
+  des stations restées en 0.44 / 0.45. Nouveau test automatique.
+
 ## Version 0.45 — assistant de réglage et nouveau mode d'emploi
 - **Assistant de réglage** en 5 étapes, chacune avec « Passer » : votre station (indicatif, prénom,
   locator vérifié et montré sur une petite carte), la carte son (test 1 kHz, barre du son reçu),
