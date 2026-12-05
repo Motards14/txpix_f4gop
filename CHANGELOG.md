@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.14 — carte : traits fins pour tous les arcs
+- Arcs de la carte des Rx OK (fenêtre et GIF) en traits fins de même épaisseur, chacun dans la
+  couleur de son S/N. Avant, le halo des arcs rendait certains traits plus gros que d'autres.
+  Halo gardé autour des points des stations ; comète et pulsation inchangées.
+
 ## Version 0.46.13 — nouvelle carte des Rx OK
 - Fond de carte : océan en dégradé, terres avec un léger relief, halo bleuté des côtes.
 - Arcs lumineux, couleur continue selon le S/N (rouge à -10 dB → vert vif à +25 dB), comète en

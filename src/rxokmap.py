@@ -460,8 +460,9 @@ class RxOkMap(ctk.CTkToplevel):
             col = snr_hex(s["snr"]) if not s["heard"] or s["snr"] is not None else MUTED
             x, y = s["xy"]
             flat = [c for p in _arc(mx, my, x, y) for c in p]
+            # 0.46.13 : arcs en traits fins pour tous (sans halo), à la demande de F4GOP
             glow = cv.create_line(*flat[:4], fill=_mix(col, OCEAN, 0.72), width=7, smooth=True,
-                                  capstyle="round", tags=("glow",), state="hidden" if s["heard"] else "normal")
+                                  capstyle="round", tags=("glow", "c" + col), state="hidden")
             line = cv.create_line(*flat[:4], fill=col, width=1.4 if s["heard"] else 2.2, smooth=True,
                                   capstyle="round", dash=(4, 4) if s["heard"] else None)
             comet_g = cv.create_oval(0, 0, 0, 0, fill=_mix("#ffffff", OCEAN, 0.55), outline="", state="hidden",
@@ -469,7 +470,7 @@ class RxOkMap(ctk.CTkToplevel):
             comet = cv.create_oval(0, 0, 0, 0, fill="#ffffff", outline="", state="hidden")
             ring = cv.create_oval(x - 5, y - 5, x + 5, y + 5, outline=col, width=1.6, state="hidden")
             halo = cv.create_oval(x - 9, y - 9, x + 9, y + 9, fill=_mix(col, OCEAN, 0.6), outline="",
-                                  state="hidden", tags=("glow",))
+                                  state="hidden", tags=("glow", "c" + col))
             dot = cv.create_oval(x - 4.5, y - 4.5, x + 4.5, y + 4.5, state="hidden",
                                  fill=OCEAN if s["approx"] else "#ffffff", outline=col, width=2)
             bx, by = places[i]
@@ -664,6 +665,7 @@ class RxOkMap(ctk.CTkToplevel):
             gl = Image.new("RGB", base.size, (0, 0, 0))
             self._render(ImageDraw.Draw(gl), glow_ids, S, boost=2.4)
             sm = gl.resize((gl.width // 4, gl.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(1.3 * S / 2))
+            sm = sm.point(lambda c: int(c * 0.7))         # même halo, bien visible, pour tous les arcs
             im = ImageChops.screen(base, sm.resize(gl.size, Image.BILINEAR))
             d = ImageDraw.Draw(im)
             self._render(d, other, S)
@@ -762,10 +764,16 @@ class RxOkMap(ctk.CTkToplevel):
             pts_per_px = 1.33
         fonts = {}
 
-        def col(v):
+        def col(v, item=None):
             if not v:
                 return None
-            if boost != 1.0 and v.startswith("#") and len(v) == 7:     # couche lumineuse : plus vive
+            if boost != 1.0 and item is not None:        # couche lumineuse : couleur vraie de l'arc,
+                for tg in cv.gettags(item):              # éclaircie à la même luminosité pour toutes
+                    if tg.startswith("c#") and len(tg) == 8:
+                        rgb = [int(tg[k:k + 2], 16) for k in (2, 4, 6)]
+                        rgb = [int(c * 0.3 + 200 * 0.7) for c in rgb]     # presque blanc, teinté
+                        return "#%02x%02x%02x" % tuple(rgb)
+            if boost != 1.0 and v.startswith("#") and len(v) == 7:
                 return "#%02x%02x%02x" % tuple(min(255, int(int(v[k:k + 2], 16) * boost)) for k in (1, 3, 5))
             return v
 
@@ -781,7 +789,7 @@ class RxOkMap(ctk.CTkToplevel):
                 continue
             if t == "line":
                 w = max(1, int(round(float(cv.itemcget(i, "width") or 1) * S)))
-                fill = col(cv.itemcget(i, "fill"))
+                fill = col(cv.itemcget(i, "fill"), i)
                 pts = list(zip(c[0::2], c[1::2]))
                 if cv.itemcget(i, "dash"):
                     self._dashed(d, pts, fill, w, 4 * S)
@@ -791,7 +799,7 @@ class RxOkMap(ctk.CTkToplevel):
                 w = int(round(float(cv.itemcget(i, "width") or 1) * S))
                 box = (min(c[0], c[2]), min(c[1], c[3]), max(c[0], c[2]), max(c[1], c[3]))
                 fn = d.ellipse if t == "oval" else d.rectangle
-                fn(box, fill=col(cv.itemcget(i, "fill")), outline=col(cv.itemcget(i, "outline")), width=w)
+                fn(box, fill=col(cv.itemcget(i, "fill"), i), outline=col(cv.itemcget(i, "outline")), width=w)
             elif t == "polygon" and len(c) >= 6:
                 d.polygon(list(zip(c[0::2], c[1::2])), fill=col(cv.itemcget(i, "fill")),
                           outline=col(cv.itemcget(i, "outline")))
