@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.17 — carte : arcs lumineux et carte complète en tête
+- GIF de la carte des Rx OK : arcs lumineux de la 0.46.13, et la carte complète en première image
+  (2 s) avant l'animation ; là où le GIF n'est pas animé, on voit toute la carte.
+
 ## Version 0.46.16 — retour de l'animation de la 0.46.13
 - La carte des Rx OK reprend exactement l'animation de la 0.46.13 (arcs lumineux, la carte part
   vide puis les arcs se dessinent), à la demande de F4GOP. Les changements des 0.46.14 et 0.46.15
