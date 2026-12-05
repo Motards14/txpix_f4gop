@@ -39,6 +39,112 @@ def snr_color(s):
     return COLORS[-1][1]
 
 
+# 0.46.13 : couleur continue selon le S/N (rouge -10 dB -> orange -> jaune -> vert -> vert vif +25 dB)
+SNR_STOPS = ((-10, (255, 90, 60)), (2, (255, 200, 40)), (12, (120, 230, 90)), (25, (40, 230, 160)))
+
+
+def snr_rgb(s):
+    if s is None:
+        return (143, 154, 167)
+    if s <= SNR_STOPS[0][0]:
+        return SNR_STOPS[0][1]
+    for (a, ca), (b, cb) in zip(SNR_STOPS, SNR_STOPS[1:]):
+        if s <= b:
+            f = (s - a) / (b - a)
+            return tuple(int(round(ca[i] + (cb[i] - ca[i]) * f)) for i in range(3))
+    return SNR_STOPS[-1][1]
+
+
+def snr_hex(s):
+    return "#%02x%02x%02x" % snr_rgb(s)
+
+
+def dist_km(a, b):
+    """Distance orthodromique (km) entre deux (lat, lon)."""
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    c = math.sin(la1) * math.sin(la2) + math.cos(la1) * math.cos(la2) * math.cos(lo2 - lo1)
+    return 6371.0 * math.acos(max(-1.0, min(1.0, c)))
+
+
+_BASE_CACHE = {}
+
+
+def base_image(v, W, H, S=1, fast=False, fam_font=None):
+    """0.46.13 : fond de carte stylé (PIL) : océan en dégradé, quadrillage discret, terres avec un léger
+    relief, halo bleuté des côtes, frontières, lacs, noms des pays. fast : sans flous (pendant un
+    déplacement à la souris). Mis en cache pour la même vue."""
+    key = (round(v.lon, 4), round(v.my, 4), round(v.ppd, 4), W, H, S, fast)
+    if key in _BASE_CACHE:
+        return _BASE_CACHE[key]
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    from qsl import _font
+    w, h = W * S, H * S
+    vv = View(v.lon, v.my, v.ppd * S, w, h)
+    g = np.linspace(0.0, 1.0, h)[:, None, None]
+    img = (np.array([12, 24, 42]) * (1 - g) + np.array([5, 11, 21]) * g) * np.ones((1, w, 1))
+    base = Image.fromarray(img.astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(base)
+    lo0, la0, lo1, la1 = vv.bbox()
+    span = lo1 - lo0
+    step = 5 if span < 60 else 10 if span < 140 else 30
+    for lon in range(int(math.floor(lo0 / step)) * step, int(lo1) + step, step):
+        x = vv.xy(lon, 0)[0]
+        d.line([(x, 0), (x, h)], fill=(19, 35, 57), width=S)
+    for lat in range(max(-80, int(math.floor(la0 / step)) * step), min(85, int(la1) + step), step):
+        y = vv.xy(0, lat)[1]
+        d.line([(0, y), (w, y)], fill=(19, 35, 57), width=S)
+    data = load_map()
+    pad = span * 0.05
+    rings = []
+    for c in data["countries"]:
+        for ring, (x0, y0, x1, y1) in c["rings"]:
+            if x1 < lo0 - pad or x0 > lo1 + pad or y1 < la0 - pad or y0 > la1 + pad:
+                continue
+            rings.append([vv.xy(lon, lat) for lon, lat in ring])
+    lakes = [[vv.xy(lon, lat) for lon, lat in ring] for ring, (x0, y0, x1, y1) in data["lakes"]
+             if not (x1 < lo0 or x0 > lo1 or y1 < la0 or y0 > la1)]
+    land = Image.new("L", (w, h), 0)
+    dl = ImageDraw.Draw(land)
+    for r in rings:
+        if len(r) >= 3:
+            dl.polygon(r, fill=255)
+    for r in lakes:
+        if len(r) >= 3:
+            dl.polygon(r, fill=0)
+    m = np.asarray(land, np.float32)[..., None] / 255.0
+    bb = np.asarray(base, np.float32)
+    if fast:
+        bb = bb * (1 - m) + np.array([29, 44, 61], np.float32) * m
+    else:
+        rel = np.asarray(land.filter(ImageFilter.GaussianBlur(12 * S)), np.float32)[..., None] / 255.0
+        halo = np.asarray(land.filter(ImageFilter.GaussianBlur(5 * S)), np.float32)[..., None] / 255.0 * 0.35
+        bb = bb * (1 - halo) + np.array([40, 90, 130], np.float32) * halo
+        landc = np.array([24, 38, 54], np.float32) * (1 - rel) + np.array([35, 53, 71], np.float32) * rel
+        bb = bb * (1 - m) + landc * m
+    base = Image.fromarray(bb.clip(0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(base)
+    for r in rings:
+        if len(r) >= 2:
+            d.line(r + [r[0]], fill=(66, 94, 120), width=S)
+    for r in lakes:
+        if len(r) >= 2:
+            d.line(r + [r[0]], fill=(66, 94, 120), width=S)
+    rank = 3 if span > 40 else 4 if span > 18 else 5
+    f = _font(10 * S)
+    for c in data["countries"]:
+        lb = c["label"]
+        if not lb or lb[2] > rank:
+            continue
+        x, y = vv.xy(lb[0] / 100, lb[1] / 100)
+        if 20 * S < x < w - 20 * S and 20 * S < y < h - 40 * S:
+            d.text((x, y), c["name"].upper(), fill=(72, 98, 124), font=f, anchor="mm")
+    if len(_BASE_CACHE) > 6:
+        _BASE_CACHE.clear()
+    _BASE_CACHE[key] = base
+    return base
+
+
 def _mix(a, b, f):
     """Mélange de deux couleurs « #rrggbb » (f = 0 : a, f = 1 : b)."""
     a = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
@@ -115,13 +221,14 @@ def fit(points, w, h, margin=0.18):
     return View((min(lons) + max(lons)) / 2, (min(ys) + max(ys)) / 2, ppd, w, h)
 
 
-def place_labels(items, W, H, avoid=(), gap=3):
-    """Étiquettes sans chevauchement (repris d'HFImage). items : [(px, py, w, h)] -> [(bx, by)]."""
-    boxes = [(x - 8, y - 8, x + 8, y + 8) for x, y in avoid]
+def place_labels(items, W, H, avoid=(), gap=3, top=0, boxes0=()):
+    """Étiquettes sans chevauchement (repris d'HFImage). items : [(px, py, w, h)] -> [(bx, by)].
+    0.46.13 : top : bande réservée en haut (bandeau du GIF) ; boxes0 : zones déjà prises."""
+    boxes = [(x - 8, y - 8, x + 8, y + 8) for x, y in avoid] + list(boxes0)
     out = []
 
     def free(b):
-        return (b[0] >= 0 and b[1] >= 0 and b[2] <= W and b[3] <= H and
+        return (b[0] >= 0 and b[1] >= top and b[2] <= W and b[3] <= H and
                 all(b[2] + gap < o[0] or b[0] - gap > o[2] or b[3] + gap < o[1] or b[1] - gap > o[3]
                     for o in boxes))
     for px, py, w, h in items:
@@ -294,6 +401,8 @@ class RxOkMap(ctk.CTkToplevel):
         self.layout()
 
     def layout(self):
+        """0.46.13 : nouveau style : fond stylé (image), arcs lumineux colorés selon le S/N, étiquettes
+        indicatif + report + prénom + distance, ma station avec son locator, légende en dégradé."""
         cv = self.cv
         W, H = max(50, cv.winfo_width()), max(50, cv.winfo_height())
         st = self.stations()
@@ -305,53 +414,91 @@ class RxOkMap(ctk.CTkToplevel):
                                                        if n_h else ""))
         if self.view is None or (self.view.w, self.view.h) != (W, H):
             if self.view is None:
-                self.view = fit([me] + [s["pos"] for s in st], W, H)
+                f0 = fit([me] + [s["pos"] for s in st], W, H - 34 - 52)     # bandeau en haut, légende en bas
+                self.view = View(f0.lon, f0.my + 9 / f0.ppd, f0.ppd, W, H)
             else:
                 self.view = View(self.view.lon, self.view.my, self.view.ppd, W, H)
         v = self.view
         cv.delete("all")
-        self._draw_base(v, W, H)
+        fast = time.time() - getattr(self, "_drag_t", 0) < 0.3
+        try:
+            from PIL import ImageTk
+            self._bg_img = ImageTk.PhotoImage(base_image(v, W, H, 1, fast=fast))
+            cv.create_image(0, 0, image=self._bg_img, anchor="nw", tags=("base",))
+        except Exception:
+            cv.create_rectangle(0, 0, W, H, fill=OCEAN, outline="")
+        if fast:                                  # déplacement fini : fond complet un peu après
+            if getattr(self, "_fine", None):
+                self.after_cancel(self._fine)
+            self._fine = self.after(350, self.layout)
         mx, my = v.xy(me[1], me[0])
-        fnt = (self.fam, 10, "bold")
-        fm = tkfont.Font(family=self.fam, size=10, weight="bold")
-        th = fm.metrics("linespace") + 4
+        f1 = (self.fam, 10, "bold")
+        f2 = (self.fam, 8)
+        fm1 = tkfont.Font(family=self.fam, size=10, weight="bold")
+        fm2 = tkfont.Font(family=self.fam, size=8)
+        h1, h2 = fm1.metrics("linespace"), fm2.metrics("linespace")
+        names = getattr(self.app, "opnames", {}) or {}
         self.items = []
         boxes = []
         for s in st:
             x, y = v.xy(s["pos"][1], s["pos"][0])
             s["xy"] = (x, y)
-            s["text"] = "%s %s" % (s["call"], "?" if s["snr"] is None else "%+d" % s["snr"])
-            boxes.append((x, y, fm.measure(s["text"]) + 12, th))
-        places = place_labels(boxes, W, H - 30, avoid=[(mx, my)] + [s["xy"] for s in st])
+            s["km"] = dist_km(me, s["pos"])
+            s["rep"] = "?" if s["snr"] is None else "%+d dB" % s["snr"]
+            nm = names.get(hframe.file_call(s["call"]), "")
+            s["sub"] = ("%s · " % nm if nm else "") + ("~" if s["approx"] else "") + "%d km" % round(s["km"])
+            bw = max(fm1.measure(s["call"] + "  " + s["rep"]), fm2.measure(s["sub"])) + 16
+            boxes.append((x, y, bw, h1 + h2 + 8))
+        call = self.app.callsign() or "?"
+        loc = (self.app.conf.get("locator") or "").upper()
+        me_txt = call + ("  ·  " + loc if loc else "")
+        me_w = fm1.measure(me_txt) + 16
+        me_box = (mx - me_w / 2, my + 14, mx + me_w / 2, my + 14 + h1 + 6)
+        places = place_labels(boxes, W, H - 34, avoid=[(mx, my)] + [s["xy"] for s in st], top=48,
+                              boxes0=[me_box])
         for i, s in enumerate(st):
-            col = snr_color(s["snr"])
+            col = snr_hex(s["snr"]) if not s["heard"] or s["snr"] is not None else MUTED
             x, y = s["xy"]
-            pts = _arc(mx, my, x, y)
-            flat = [c for p in pts for c in p]
+            flat = [c for p in _arc(mx, my, x, y) for c in p]
+            glow = cv.create_line(*flat[:4], fill=_mix(col, OCEAN, 0.72), width=7, smooth=True,
+                                  capstyle="round", tags=("glow",), state="hidden" if s["heard"] else "normal")
             line = cv.create_line(*flat[:4], fill=col, width=1.4 if s["heard"] else 2.2, smooth=True,
                                   capstyle="round", dash=(4, 4) if s["heard"] else None)
+            comet_g = cv.create_oval(0, 0, 0, 0, fill=_mix("#ffffff", OCEAN, 0.55), outline="", state="hidden",
+                                     tags=("glow",))
+            comet = cv.create_oval(0, 0, 0, 0, fill="#ffffff", outline="", state="hidden")
             ring = cv.create_oval(x - 5, y - 5, x + 5, y + 5, outline=col, width=1.6, state="hidden")
+            halo = cv.create_oval(x - 9, y - 9, x + 9, y + 9, fill=_mix(col, OCEAN, 0.6), outline="",
+                                  state="hidden", tags=("glow",))
             dot = cv.create_oval(x - 4.5, y - 4.5, x + 4.5, y + 4.5, state="hidden",
-                                 fill=OCEAN if s["approx"] else col, outline=col, width=2)
+                                 fill=OCEAN if s["approx"] else "#ffffff", outline=col, width=2)
             bx, by = places[i]
             bw, bh = boxes[i][2], boxes[i][3]
             lab = []
-            if abs(bx + bw / 2 - x) > bw / 2 + 12 or abs(by + bh / 2 - y) > bh / 2 + 12:
-                lab.append(cv.create_line(x, y, bx + bw / 2, by + bh / 2, fill=_mix(col, OCEAN, 0.5),
-                                          state="hidden"))
-            lab.append(cv.create_rectangle(bx, by, bx + bw, by + bh, fill=LABEL_BG, outline=col,
-                                           state="hidden"))
-            lab.append(cv.create_text(bx + bw / 2, by + bh / 2, text=s["text"], fill=TEXT, font=fnt,
+            ex, ey = min(max(x, bx), bx + bw), min(max(y, by), by + bh)
+            if math.hypot(ex - x, ey - y) > 10:
+                lab.append(cv.create_line(x, y, ex, ey, fill=_mix(col, OCEAN, 0.45), state="hidden"))
+            lab.append(self._round_rect(bx, by, bx + bw, by + bh, 6, fill="#08101c", outline=col, state="hidden"))
+            lab.append(cv.create_text(bx + 8, by + 4, text=s["call"], fill="#ffffff", font=f1, anchor="nw",
+                                      state="hidden"))
+            lab.append(cv.create_text(bx + bw - 8, by + 4, text=s["rep"], fill=col,
+                                      font=f1, anchor="ne", state="hidden"))
+            lab.append(cv.create_text(bx + 8, by + 4 + h1 + 1, text=s["sub"], fill="#aabed2", font=f2, anchor="nw",
                                       state="hidden"))
             k = 0 if s["heard"] else sum(1 for t in self.items if not t["heard"])
             self.items.append(dict(heard=s["heard"], start=0 if s["heard"] else k * STEP, pts=flat, line=line,
-                                   ring=ring, dot=dot, lab=lab, col=col, x=x, y=y, shown=False, full=False))
-        cv.create_oval(mx - 7, my - 7, mx + 7, my + 7, fill=ME_COL, outline=TEXT, width=2)
-        call = self.app.callsign() or "?"
-        tw = fm.measure(call) + 12
-        lx, ly = mx - tw - 10, my + 9
-        cv.create_rectangle(lx, ly, lx + tw, ly + th, fill=ME_COL, outline=ME_COL)
-        cv.create_text(lx + tw / 2, ly + th / 2, text=call, fill="#ffffff", font=fnt)
+                                   glow=glow, comet=comet, comet_g=comet_g, halo=halo, ring=ring, dot=dot,
+                                   lab=lab, col=col, x=x, y=y, shown=False, full=False, call=s["call"],
+                                   km=s["km"], snr=s["snr"]))
+        # ma station : point bleu qui pulse, « F4GOP · IN98QR »
+        self._me_ring = cv.create_oval(mx - 8, my - 8, mx + 8, my + 8, outline=ME_COL, width=2)
+        cv.create_oval(mx - 12, my - 12, mx + 12, my + 12, fill=_mix(ME_COL, OCEAN, 0.55), outline="",
+                       tags=("glow",))
+        cv.create_oval(mx - 6, my - 6, mx + 6, my + 6, fill="#ffffff", outline=ME_COL, width=2)
+        lx, ly, lx2, ly2 = me_box
+        self._round_rect(lx, ly, lx2, ly2, 6, fill="#2878e6", outline="#2878e6")
+        cv.create_text(mx, (ly + ly2) / 2, text=me_txt, fill="#ffffff", font=f1)
+        self._mx, self._my = mx, my
         self._legend(W, H)
         if not st:
             cv.create_text(W / 2, H / 2 - 40, fill=MUTED, font=(self.fam, 12),
@@ -359,45 +506,27 @@ class RxOkMap(ctk.CTkToplevel):
                                 "confirme la réception de vos images.", justify="center")
         self._tick(once=True)
 
-    def _draw_base(self, v, W, H):
-        cv = self.cv
-        lo0, la0, lo1, la1 = v.bbox()
-        span = lo1 - lo0
-        step = 5 if span < 60 else 10 if span < 140 else 30
-        for lon in range(int(math.floor(lo0 / step)) * step, int(lo1) + step, step):
-            x = v.xy(lon, 0)[0]
-            cv.create_line(x, 0, x, H, fill=GRID)
-        for lat in range(max(-80, int(math.floor(la0 / step)) * step), min(85, int(la1) + step), step):
-            y = v.xy(0, lat)[1]
-            cv.create_line(0, y, W, y, fill=GRID)
-        data = load_map()
-        pad = span * 0.05
-        for c in data["countries"]:
-            for ring, (x0, y0, x1, y1) in c["rings"]:
-                if x1 < lo0 - pad or x0 > lo1 + pad or y1 < la0 - pad or y0 > la1 + pad:
-                    continue
-                cv.create_polygon([c for lon, lat in ring for c in v.xy(lon, lat)], fill=LAND, outline=EDGE)
-        for ring, (x0, y0, x1, y1) in data["lakes"]:
-            if x1 < lo0 or x0 > lo1 or y1 < la0 or y0 > la1:
-                continue
-            cv.create_polygon([c for lon, lat in ring for c in v.xy(lon, lat)], fill=OCEAN, outline=EDGE)
-        rank = 3 if span > 40 else 4 if span > 18 else 5
-        for c in data["countries"]:
-            lb = c["label"]
-            if not lb or lb[2] > rank:
-                continue
-            x, y = v.xy(lb[0] / 100, lb[1] / 100)
-            if 20 < x < W - 20 and 20 < y < H - 40:
-                cv.create_text(x, y, text=c["name"].upper(), fill=NAMES, font=(self.fam, 9))
+    def _round_rect(self, x0, y0, x1, y1, r, **kw):
+        """Rectangle aux coins arrondis (polygone lissé)."""
+        pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1,
+               x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+        return self.cv.create_polygon(pts, smooth=True, **kw)
 
     def _legend(self, W, H):
+        """0.46.13 : bas de la carte : échelle des S/N en dégradé, symboles, crédit du fond de carte."""
         cv = self.cv
-        x, y = 12, H - 16
-        cv.create_rectangle(0, H - 32, W, H, fill=OCEAN, outline="")
-        for lim, col, txt in COLORS:
-            cv.create_line(x, y, x + 16, y, fill=col, width=3, capstyle="round")
-            t = cv.create_text(x + 22, y, text=txt, fill=MUTED, anchor="w", font=(self.fam, 9))
-            x = cv.bbox(t)[2] + 16
+        y = H - 16
+        cv.create_rectangle(0, H - 32, W, H, fill="#060c16", outline="")
+        x = 12
+        t = cv.create_text(x, y, text="S/N", fill=MUTED, anchor="w", font=(self.fam, 9, "bold"))
+        x = cv.bbox(t)[2] + 8
+        cv.create_text(x, y, text="-10", fill=MUTED, anchor="w", font=(self.fam, 8))
+        x += 22
+        for k in range(120):
+            cv.create_line(x + k, y - 5, x + k, y + 5, fill=snr_hex(-10 + 35 * k / 119))
+        x += 124
+        t = cv.create_text(x, y, text="+25 dB", fill=MUTED, anchor="w", font=(self.fam, 8))
+        x = cv.bbox(t)[2] + 18
         cv.create_oval(x, y - 5, x + 10, y + 5, outline=MUTED, width=2)
         t = cv.create_text(x + 16, y, text="position d'après le préfixe", fill=MUTED, anchor="w", font=(self.fam, 9))
         x = cv.bbox(t)[2] + 16
@@ -430,19 +559,40 @@ class RxOkMap(ctk.CTkToplevel):
                 n = len(it["pts"]) // 2
                 m = max(2, min(n, int(round(n * min(1.0, k)))))
                 cv.coords(it["line"], *it["pts"][:2 * m])
+                cv.coords(it["glow"], *it["pts"][:2 * m])
                 it["full"] = m >= n
+                if not it["heard"]:               # 0.46.13 : comète en tête de l'arc pendant le tracé
+                    hx, hy = it["pts"][2 * m - 2], it["pts"][2 * m - 1]
+                    st_c = "hidden" if it["full"] else "normal"
+                    cv.coords(it["comet"], hx - 3, hy - 3, hx + 3, hy + 3)
+                    cv.coords(it["comet_g"], hx - 8, hy - 8, hx + 8, hy + 8)
+                    cv.itemconfigure(it["comet"], state=st_c)
+                    cv.itemconfigure(it["comet_g"], state=st_c)
             if k >= 1 and not it["shown"]:
                 it["shown"] = True
-                for i in [it["dot"], it["ring"]] + it["lab"]:
+                for i in [it["halo"], it["dot"], it["ring"]] + it["lab"]:
+                    if it["heard"] and i == it["halo"]:
+                        continue
                     cv.itemconfigure(i, state="normal")
                 cv.tag_raise(it["dot"])
-                for i in it["lab"]:
-                    cv.tag_raise(i)
+                for t2 in self.items:             # étiquettes toujours au-dessus des arcs
+                    if t2["shown"]:
+                        for i in t2["lab"]:
+                            cv.tag_raise(i)
             if it["shown"] and not it["heard"]:
                 ph = ((el - it["start"] - GROW) % PULSE) / PULSE
                 r = 5 + 12 * ph
                 cv.coords(it["ring"], it["x"] - r, it["y"] - r, it["x"] + r, it["y"] + r)
                 cv.itemconfigure(it["ring"], outline=_mix(it["col"], OCEAN, ph))
+        ring = getattr(self, "_me_ring", None)     # 0.46.13 : ma station pulse
+        if ring is not None:
+            ph = (el % PULSE) / PULSE
+            r = 8 + 22 * ph
+            try:
+                cv.coords(ring, self._mx - r, self._my - r, self._mx + r, self._my + r)
+                cv.itemconfigure(ring, outline=_mix(ME_COL, OCEAN, ph))
+            except tk.TclError:
+                pass
         bg = getattr(self.app, "_bg_cost", None)
         if bg is not None:                        # 0.44.10 : compté par « Mesurer la vitesse »
             bg["Carte des Rx OK"] = bg.get("Carte des Rx OK", 0.0) + time.perf_counter() - t_cost
@@ -486,41 +636,48 @@ class RxOkMap(ctk.CTkToplevel):
                 pass
 
     def make_gif(self, path=None, scale=2):
-        """-> chemin du GIF. Les dessins de la carte (Canvas) sont refaits avec PIL, image par image,
-        en rejouant l'animation (arcs l'un après l'autre, points qui pulsent), dessinés deux fois
-        plus grands puis réduits pour des traits lisses."""
-        from PIL import Image, ImageDraw
+        """-> chemin du GIF. 0.46.13 : fond stylé, arcs avec un vrai halo lumineux (flou), bandeau avec
+        le logo, la fréquence, l'heure UTC et le meilleur DX. Dessiné deux fois plus grand puis réduit."""
+        from PIL import Image, ImageDraw, ImageFilter, ImageChops
         cv = self.cv
         self.update_idletasks()
+        self.t0 = time.time()                     # 0.46.13 : l'animation repart de zéro dans le GIF
         self.layout()
         W, H = max(50, cv.winfo_width()), max(50, cv.winfo_height())
         anim = [it["line"] for it in self.items]
         first = min(anim) if anim else 10 ** 9
-        ids = cv.find_all()
-        base_ids = [i for i in ids if i < first]
-        top_ids = [i for i in ids if i >= first]
+        ids = [i for i in cv.find_all() if i >= first and cv.type(i) != "image"]
         S = scale
-        base = Image.new("RGB", (W * S, H * S), OCEAN)
-        self._render(ImageDraw.Draw(base), base_ids, S)
+        base = base_image(self.view, W, H, S).copy()
         n_ok = sum(1 for it in self.items if not it["heard"])
         last = max([it["start"] for it in self.items if not it["heard"]] or [0.0])
         total = last + GROW + PULSE
-        nfr = int(min(60, max(12, total / 0.12)))
+        nfr = int(min(48, max(12, total / 0.12)))
         dt = total / nfr
-        call = self.app.callsign() or "?"
-        title = "Rx OK  —  %s  —  %s  —  %d station%s" % (call, time.strftime("%d/%m/%Y"), n_ok,
-                                                       "s" if n_ok > 1 else "")
         frames = []
         for k in range(nfr + 1):
             self.t0 = time.time() - k * dt
             self._tick(once=True)
-            im = base.copy()
+            vis = [i for i in ids if cv.itemcget(i, "state") != "hidden"]
+            glow_ids = [i for i in vis if "glow" in cv.gettags(i)]
+            other = [i for i in vis if "glow" not in cv.gettags(i)]
+            gl = Image.new("RGB", base.size, (0, 0, 0))
+            self._render(ImageDraw.Draw(gl), glow_ids, S, boost=2.4)
+            sm = gl.resize((gl.width // 4, gl.height // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(1.3 * S / 2))
+            im = ImageChops.screen(base, sm.resize(gl.size, Image.BILINEAR))
             d = ImageDraw.Draw(im)
-            self._render(d, top_ids, S)
-            self._banner(d, W * S, title, S)
+            self._render(d, other, S)
+            self._banner(im, W * S, S, n_ok)
             frames.append(im.resize((W, H), Image.LANCZOS))
         self.replay()
-        pal = self._palette()
+        strip = Image.new("RGB", (frames[-1].width, 60))           # les couleurs de l'échelle S/N gardées
+        ds = ImageDraw.Draw(strip)
+        for x in range(strip.width):
+            ds.line([(x, 0), (x, 60)], fill=snr_rgb(-10 + 35 * x / max(1, strip.width - 1)))
+        sample = Image.new("RGB", (frames[-1].width, frames[-1].height + 60))
+        sample.paste(frames[-1], (0, 0))
+        sample.paste(strip, (0, frames[-1].height))
+        pal = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
         pf = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
         dur = [int(dt * 1000)] * len(pf)
         dur[-1] = 3000                                    # dernière image : 3 s, puis on recommence
@@ -556,15 +713,46 @@ class RxOkMap(ctk.CTkToplevel):
         p.putpalette(flat)
         return p
 
-    def _banner(self, d, w, title, S):
+    def _banner(self, im, w, S, n_ok):
+        """0.46.13 : bandeau du GIF : logo TxPix, « Rx OK · F4GOP · 7,058 MHz », date et heure UTC ;
+        à droite : nombre de stations et meilleur DX."""
+        from PIL import Image, ImageDraw
         from qsl import _font
-        f = _font(int(15 * S), bold=True)
-        h = int(30 * S)
-        d.rectangle((0, 0, w, h), fill="#0b1220")
-        d.text((12 * S, h // 2), title, fill="#ffffff", font=f, anchor="lm")
-        d.text((w - 12 * S, h // 2), "TxPix F4GOP", fill=ME_COL, font=_font(int(12 * S), bold=True), anchor="rm")
+        h = 44 * S
+        top = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        dt_ = ImageDraw.Draw(top)
+        for y in range(h):
+            dt_.line([(0, y), (w, y)], fill=(6, 12, 22, int(240 - 60 * y / h)))
+        x0 = 14 * S
+        try:
+            here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+            lg = Image.open(os.path.join(here, "logo_txpix.png")).convert("RGBA")
+            lg = lg.resize((int(lg.width * 34 * S / lg.height), 34 * S), Image.LANCZOS)
+            top.alpha_composite(lg, (10 * S, 5 * S))
+            x0 = 10 * S + lg.width + 10 * S
+        except Exception:
+            pass
+        rgba = im.convert("RGBA")
+        rgba.alpha_composite(top, (0, 0))
+        im.paste(rgba.convert("RGB"))
+        d = ImageDraw.Draw(im)
+        call = self.app.callsign() or "?"
+        try:
+            mhz = self.app.v_dial.get()
+        except Exception:
+            mhz = self.app.conf.get("dial", "")
+        d.text((x0, 9 * S), "Rx OK  ·  %s  ·  %s MHz" % (call, mhz), fill="#ffffff", font=_font(16 * S, True))
+        d.text((x0, 29 * S), time.strftime("%d/%m/%Y  %H:%M UTC", time.gmtime()), fill=(150, 175, 200),
+               font=_font(11 * S))
+        ok = [it for it in self.items if not it["heard"]]
+        from lang import tr
+        right = tr("{0} stations" if n_ok > 1 else "{0} station").format(n_ok)
+        if ok:
+            best = max(ok, key=lambda it: it["km"])
+            right += "   ·   %s : %s  %d km" % (tr("meilleur DX"), best["call"], round(best["km"]))
+        d.text((w - 14 * S, 22 * S), right, fill=(120, 230, 160), font=_font(13 * S, True), anchor="rm")
 
-    def _render(self, d, ids, S):
+    def _render(self, d, ids, S, boost=1.0):
         """Dessine des éléments du Canvas avec PIL (lignes, ovales, polygones, rectangles, textes)."""
         from qsl import _font
         cv = self.cv
@@ -575,7 +763,11 @@ class RxOkMap(ctk.CTkToplevel):
         fonts = {}
 
         def col(v):
-            return v if v else None
+            if not v:
+                return None
+            if boost != 1.0 and v.startswith("#") and len(v) == 7:     # couche lumineuse : plus vive
+                return "#%02x%02x%02x" % tuple(min(255, int(int(v[k:k + 2], 16) * boost)) for k in (1, 3, 5))
+            return v
 
         for i in ids:
             try:
@@ -589,7 +781,7 @@ class RxOkMap(ctk.CTkToplevel):
                 continue
             if t == "line":
                 w = max(1, int(round(float(cv.itemcget(i, "width") or 1) * S)))
-                fill = cv.itemcget(i, "fill")
+                fill = col(cv.itemcget(i, "fill"))
                 pts = list(zip(c[0::2], c[1::2]))
                 if cv.itemcget(i, "dash"):
                     self._dashed(d, pts, fill, w, 4 * S)
@@ -615,12 +807,26 @@ class RxOkMap(ctk.CTkToplevel):
                     except tk.TclError:
                         size, bold = 10, False
                     fonts[fd] = _font(max(6, int(round(size * pts_per_px * S))), bold)
-                anc = {"center": "mm", "w": "lm", "e": "rm", "n": "mt", "s": "mb"}.get(cv.itemcget(i, "anchor"), "mm")
+                anc = {"center": "mm", "w": "lm", "e": "rm", "n": "mt", "s": "mb", "nw": "lt", "ne": "rt",
+                       "sw": "lb", "se": "rb"}.get(cv.itemcget(i, "anchor"), "mm")
                 fill = cv.itemcget(i, "fill") or "#ffffff"
+                fnt = fonts[fd]
+                try:                              # 0.46.13 : même largeur que dans la fenêtre (polices différentes)
+                    bb = cv.bbox(i)
+                    wtk = (bb[2] - bb[0] - 2) * S
+                    wpil = d.textlength(txt, font=fnt) if "\n" not in txt else 0
+                    if wpil > wtk > 0:
+                        size = max(6, int(fnt.size * wtk / wpil))
+                        key = (fd, size)
+                        if key not in fonts:
+                            fonts[key] = _font(size, getattr(fnt, "_bold", False) or "bold" in fd)
+                        fnt = fonts[key]
+                except (tk.TclError, TypeError, AttributeError):
+                    pass
                 if "\n" in txt:
-                    d.multiline_text((c[0], c[1]), txt, fill=fill, font=fonts[fd], anchor="mm", align="center")
+                    d.multiline_text((c[0], c[1]), txt, fill=fill, font=fnt, anchor="mm", align="center")
                 else:
-                    d.text((c[0], c[1]), txt, fill=fill, font=fonts[fd], anchor=anc)
+                    d.text((c[0], c[1]), txt, fill=fill, font=fnt, anchor=anc)
 
     @staticmethod
     def _dashed(d, pts, fill, w, step):
@@ -651,6 +857,7 @@ class RxOkMap(ctk.CTkToplevel):
         nv.lon += (nx - x) / ppd
         nv.my -= (ny - y) / ppd
         self.view = nv
+        self._drag_t = time.time()                # 0.46.13 : fond simplifié pendant le zoom
         self._later()
 
     def _press(self, e):
@@ -663,6 +870,7 @@ class RxOkMap(ctk.CTkToplevel):
         self._drag = (e.x, e.y)
         self.view.lon -= dx / self.view.ppd
         self.view.my += dy / self.view.ppd
+        self._drag_t = time.time()                # 0.46.13 : fond simplifié pendant le déplacement
         self._later()
 
     def close(self):

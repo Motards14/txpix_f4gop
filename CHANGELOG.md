@@ -1,5 +1,15 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.13 — nouvelle carte des Rx OK
+- Fond de carte : océan en dégradé, terres avec un léger relief, halo bleuté des côtes.
+- Arcs lumineux, couleur continue selon le S/N (rouge à -10 dB → vert vif à +25 dB), comète en
+  tête de l'arc pendant le tracé.
+- Étiquettes : indicatif, report en couleur, prénom et distance (km), sans chevauchement ;
+  ma station avec son locator, qui pulse ; légende en dégradé.
+- GIF « Coller en TX » : vrai halo autour des arcs, bandeau avec le logo, « Rx OK · F4GOP ·
+  7,058 MHz », date et heure UTC, nombre de stations et meilleur DX. Environ 200 ko.
+- Correction : le GIF rejoue bien l'animation depuis le début (avant, il pouvait partir déjà fini).
+
 ## Version 0.46.12 — la carte reste devant
 - Carte des Rx OK, Sites des stations et Message reçu restent toujours devant la fenêtre de
   TxPix (comme HFImage), et se réduisent avec elle.
