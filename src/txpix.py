@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.14"
+VERSION = "0.46.15"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)

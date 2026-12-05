@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.15 — GIF de la carte : la carte complète d'abord
+- Le GIF « Coller en TX » commence par la carte complète (2 s), puis l'animation se rejoue.
+  Partout où le GIF n'est pas animé (vignettes, aperçus, certains programmes), on voit toute la
+  carte au lieu d'une carte vide.
+
 ## Version 0.46.14 — carte : traits fins pour tous les arcs
 - Arcs de la carte des Rx OK (fenêtre et GIF) en traits fins de même épaisseur, chacun dans la
   couleur de son S/N. Avant, le halo des arcs rendait certains traits plus gros que d'autres.

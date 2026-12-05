@@ -683,6 +683,10 @@ class RxOkMap(ctk.CTkToplevel):
         pf = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
         dur = [int(dt * 1000)] * len(pf)
         dur[-1] = 3000                                    # dernière image : 3 s, puis on recommence
+        # 0.46.15 : la carte complète en tête (2 s) : partout où le GIF n'est pas animé (vignettes,
+        # aperçus, certains programmes), on voit toute la carte et non une carte vide
+        pf.insert(0, pf[-1].copy())
+        dur.insert(0, 2000)
         if path is None:
             d = self.app.map_dir() if hasattr(self.app, "map_dir") else os.path.expanduser("~")   # 0.44.11
             os.makedirs(d, exist_ok=True)
