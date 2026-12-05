@@ -145,6 +145,18 @@ def base_image(v, W, H, S=1, fast=False, fam_font=None):
     return base
 
 
+def _glow_color(col, target=118.0):
+    """0.46.18 : couleur du halo d'un arc dans le GIF, à la même luminosité VISIBLE pour tous les
+    arcs sur le fond bleu nuit : un halo jaune (signal faible) ressortait beaucoup plus qu'un halo
+    vert-bleu (signal fort), qui se fond dans le bleu : les arcs faibles paraissaient plus gros."""
+    rgb = [int(col[k:k + 2], 16) for k in (1, 3, 5)]
+    bg = (0.10, 0.16, 0.24)                               # fond (océan / terres), de 0 à 1
+    w = (0.299, 0.587, 0.114)
+    vis = sum(w[i] * rgb[i] * (1 - bg[i]) for i in range(3)) or 1.0
+    k = target / vis
+    return "#%02x%02x%02x" % tuple(min(255, int(c * k)) for c in rgb)
+
+
 def _mix(a, b, f):
     """Mélange de deux couleurs « #rrggbb » (f = 0 : a, f = 1 : b)."""
     a = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
@@ -461,7 +473,8 @@ class RxOkMap(ctk.CTkToplevel):
             x, y = s["xy"]
             flat = [c for p in _arc(mx, my, x, y) for c in p]
             glow = cv.create_line(*flat[:4], fill=_mix(col, OCEAN, 0.72), width=7, smooth=True,
-                                  capstyle="round", tags=("glow",), state="hidden" if s["heard"] else "normal")
+                                  capstyle="round", tags=("glow", "c" + col),
+                                  state="hidden")       # 0.46.18 : pas de halo autour des arcs (F4GOP)
             line = cv.create_line(*flat[:4], fill=col, width=1.4 if s["heard"] else 2.2, smooth=True,
                                   capstyle="round", dash=(4, 4) if s["heard"] else None)
             comet_g = cv.create_oval(0, 0, 0, 0, fill=_mix("#ffffff", OCEAN, 0.55), outline="", state="hidden",
@@ -670,14 +683,7 @@ class RxOkMap(ctk.CTkToplevel):
             self._banner(im, W * S, S, n_ok)
             frames.append(im.resize((W, H), Image.LANCZOS))
         self.replay()
-        strip = Image.new("RGB", (frames[-1].width, 60))           # les couleurs de l'échelle S/N gardées
-        ds = ImageDraw.Draw(strip)
-        for x in range(strip.width):
-            ds.line([(x, 0), (x, 60)], fill=snr_rgb(-10 + 35 * x / max(1, strip.width - 1)))
-        sample = Image.new("RGB", (frames[-1].width, frames[-1].height + 60))
-        sample.paste(frames[-1], (0, 0))
-        sample.paste(strip, (0, frames[-1].height))
-        pal = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+        pal = self._gif_palette(frames[-1], Image, ImageDraw)
         pf = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
         dur = [int(dt * 1000)] * len(pf)
         dur[-1] = 3000                                    # dernière image : 3 s, puis on recommence
@@ -692,6 +698,34 @@ class RxOkMap(ctk.CTkToplevel):
         pf[0].save(path, save_all=True, append_images=pf[1:], duration=dur, loop=0, optimize=True,
                    disposal=1)
         return path
+
+    def _gif_palette(self, last, Image, ImageDraw):
+        """0.46.18 : palette du GIF (255 couleurs) : la dernière image, plus les dégradés de chaque halo
+        (du fond à la couleur de l'arc) et l'échelle des S/N. Sans eux, les nuances faibles d'un halo
+        pouvaient disparaître selon la carte : certains arcs paraissaient fins, d'autres gros."""
+        cols = sorted({it["col"] for it in self.items if not it["heard"]})
+        bgs = [(12, 24, 42), (30, 46, 64), (6, 12, 22)]
+        rows = 60 + 24 * (len(cols) + 1)
+        sample = Image.new("RGB", (last.width, last.height + rows))
+        sample.paste(last, (0, 0))
+        d = ImageDraw.Draw(sample)
+        y = last.height
+        for x in range(last.width):
+            d.line([(x, y), (x, y + 60)], fill=snr_rgb(-10 + 35 * x / max(1, last.width - 1)))
+        y += 60
+        for c in cols:
+            g = [int(v, 16) for v in (_glow_color(c)[1:3], _glow_color(c)[3:5], _glow_color(c)[5:7])]
+            a = [int(c[k:k + 2], 16) for k in (1, 3, 5)]
+            for x in range(last.width):
+                f = x / max(1, last.width - 1)
+                b = bgs[(x * 3) // last.width]
+                top = g if f < 0.5 else a
+                ff = min(1.0, f * 2) if f < 0.5 else (f - 0.5) * 2
+                src = b if f < 0.5 else g
+                col = tuple(int(src[i] + (top[i] - src[i]) * ff) for i in range(3))
+                d.line([(x, y), (x, y + 24)], fill=col)
+            y += 24
+        return sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
 
     @staticmethod
     def _palette():
@@ -766,9 +800,13 @@ class RxOkMap(ctk.CTkToplevel):
             pts_per_px = 1.33
         fonts = {}
 
-        def col(v):
+        def col(v, item=None):
             if not v:
                 return None
+            if boost != 1.0 and item is not None:
+                for tg in cv.gettags(item):
+                    if tg.startswith("c#") and len(tg) == 8:
+                        return _glow_color(tg[1:])
             if boost != 1.0 and v.startswith("#") and len(v) == 7:     # couche lumineuse : plus vive
                 return "#%02x%02x%02x" % tuple(min(255, int(int(v[k:k + 2], 16) * boost)) for k in (1, 3, 5))
             return v
@@ -785,7 +823,7 @@ class RxOkMap(ctk.CTkToplevel):
                 continue
             if t == "line":
                 w = max(1, int(round(float(cv.itemcget(i, "width") or 1) * S)))
-                fill = col(cv.itemcget(i, "fill"))
+                fill = col(cv.itemcget(i, "fill"), i)
                 pts = list(zip(c[0::2], c[1::2]))
                 if cv.itemcget(i, "dash"):
                     self._dashed(d, pts, fill, w, 4 * S)

@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.18 — carte : traits fins, animation gardée
+- Arcs de la carte des Rx OK en traits fins, sans halo (fenêtre et GIF), tous de même épaisseur.
+  Animation inchangée : carte complète au début (2 s), puis les arcs se dessinent, en boucle.
+- GIF : palette avec toutes les nuances de chaque couleur d'arc (rien ne disparaît à la conversion).
+
 ## Version 0.46.17 — carte : arcs lumineux et carte complète en tête
 - GIF de la carte des Rx OK : arcs lumineux de la 0.46.13, et la carte complète en première image
   (2 s) avant l'animation ; là où le GIF n'est pas animé, on voit toute la carte.
