@@ -233,32 +233,71 @@ def fit(points, w, h, margin=0.18):
     return View((min(lons) + max(lons)) / 2, (min(ys) + max(ys)) / 2, ppd, w, h)
 
 
+def _place_once(items, order, W, H, avoid, gap, top, boxes0):
+    """Une passe de placement dans l'ordre donné -> (positions, note : recouvrement puis distance)."""
+    boxes = [(x - 8, y - 8, x + 8, y + 8) for x, y in avoid] + list(boxes0)
+
+    def cost(b):                                   # surface recouverte + débord de la carte
+        c = 0.0
+        for o in boxes:
+            ox = min(b[2] + gap, o[2]) - max(b[0] - gap, o[0])
+            oy = min(b[3] + gap, o[3]) - max(b[1] - gap, o[1])
+            if ox > 0 and oy > 0:
+                c += ox * oy
+        return c + 50 * (max(0, -b[0]) + max(0, top - b[1]) + max(0, b[2] - W) + max(0, b[3] - H))
+    dirs = ((1, 0), (-1, 0), (0, -1), (0, 1), (1, -1), (-1, -1), (1, 1), (-1, 1),
+            (2, -1), (-2, -1), (2, 1), (-2, 1), (1, -2), (-1, -2), (1, 2), (-1, 2))
+    out = [None] * len(items)
+    over = far = 0.0
+    for n in order:
+        px, py, w, h = items[n]
+        best = None
+        for dist in (9, 22, 40, 62, 90, 120, 155):
+            for dx, dy in dirs:
+                m = max(abs(dx), abs(dy))
+                k = 0.5 if dx and dy and abs(dx) != abs(dy) else 1.0
+                bx = px + dx / m * dist + (0 if dx > 0 else (-w if dx < 0 else -w / 2))
+                by = py + dy / m * (dist * 0.6 + (h / 2 if dy else 0)) * k - \
+                    (h / 2 if dy == 0 else (h if dy < 0 else 0))
+                c = cost((bx, by, bx + w, by + h))
+                if best is None or (c, dist) < best[:2]:
+                    best = (c, dist, (bx, by))
+                if c == 0:
+                    break
+            if best[0] == 0:
+                break
+        over += best[0]
+        far += best[1]
+        bx, by = best[2]
+        boxes.append((bx, by, bx + w, by + h))
+        out[n] = (bx, by)
+    return out, (over, far)
+
+
 def place_labels(items, W, H, avoid=(), gap=3, top=0, boxes0=()):
     """Étiquettes sans chevauchement (repris d'HFImage). items : [(px, py, w, h)] -> [(bx, by)].
-    0.46.13 : top : bande réservée en haut (bandeau du GIF) ; boxes0 : zones déjà prises."""
-    boxes = [(x - 8, y - 8, x + 8, y + 8) for x, y in avoid] + list(boxes0)
-    out = []
-
-    def free(b):
-        return (b[0] >= 0 and b[1] >= top and b[2] <= W and b[3] <= H and
-                all(b[2] + gap < o[0] or b[0] - gap > o[2] or b[3] + gap < o[1] or b[1] - gap > o[3]
-                    for o in boxes))
-    for px, py, w, h in items:
-        pos = None
-        for dist in (9, 22, 40, 62, 90, 120):
-            for dx, dy in ((1, 0), (-1, 0), (0, -1), (0, 1), (1, -1), (-1, -1), (1, 1), (-1, 1)):
-                bx = px + dx * dist + (0 if dx > 0 else (-w if dx < 0 else -w / 2))
-                by = py + dy * (dist * 0.6 + (h / 2 if dy else 0)) - (h / 2 if dy == 0 else (h if dy < 0 else 0))
-                if free((bx, by, bx + w, by + h)):
-                    pos = (bx, by)
-                    break
-            if pos:
-                break
-        if pos is None:
-            pos = (px + 9, py - h / 2)
-        boxes.append((pos[0], pos[1], pos[0] + w, pos[1] + h))
-        out.append(pos)
-    return out
+    0.46.13 : top : bande réservée en haut (bandeau du GIF) ; boxes0 : zones déjà prises.
+    0.46.19 : plus de directions ; si aucune place n'est libre, celle qui recouvre le moins (avant :
+    posée sur une autre étiquette) ; plusieurs ordres de placement essayés, on garde le meilleur."""
+    if not items:
+        return []
+    idx = list(range(len(items)))
+    cx = sum(i[0] for i in items) / len(items)
+    cy = sum(i[1] for i in items) / len(items)
+    orders = [idx,
+              sorted(idx, key=lambda n: items[n][1]),
+              sorted(idx, key=lambda n: items[n][0]),
+              sorted(idx, key=lambda n: -items[n][0]),
+              sorted(idx, key=lambda n: math.hypot(items[n][0] - cx, items[n][1] - cy)),
+              sorted(idx, key=lambda n: -math.hypot(items[n][0] - cx, items[n][1] - cy))]
+    best = None
+    for o in orders:
+        r = _place_once(items, o, W, H, avoid, gap, top, boxes0)
+        if best is None or r[1] < best[1]:
+            best = r
+        if r[1][0] == 0 and r[1][1] <= 20 * len(items):
+            break
+    return best[0]
 
 
 def _arc(x0, y0, x1, y1, n=40):
@@ -503,6 +542,9 @@ class RxOkMap(ctk.CTkToplevel):
                                    glow=glow, comet=comet, comet_g=comet_g, halo=halo, ring=ring, dot=dot,
                                    lab=lab, col=col, x=x, y=y, shown=False, full=False, call=s["call"],
                                    km=s["km"], snr=s["snr"]))
+        for it in self.items:                     # 0.46.19 : étiquettes au-dessus de tous les arcs et points
+            for i in it["lab"]:
+                cv.tag_raise(i)
         # ma station : point bleu qui pulse, « F4GOP · IN98QR »
         self._me_ring = cv.create_oval(mx - 8, my - 8, mx + 8, my + 8, outline=ME_COL, width=2)
         cv.create_oval(mx - 12, my - 12, mx + 12, my + 12, fill=_mix(ME_COL, OCEAN, 0.55), outline="",

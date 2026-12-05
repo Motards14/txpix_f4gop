@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.19 — carte : étiquettes bien placées
+- Carte des Rx OK : plus aucune étiquette posée sur une autre (avant, une étiquette sans place libre
+  était posée sur sa voisine et pouvait la cacher). Recherche dans plus de directions, plusieurs
+  ordres de placement essayés ; les étiquettes passent au-dessus des arcs et des points.
+
 ## Version 0.46.18 — carte : traits fins, animation gardée
 - Arcs de la carte des Rx OK en traits fins, sans halo (fenêtre et GIF), tous de même épaisseur.
   Animation inchangée : carte complète au début (2 s), puis les arcs se dessinent, en boucle.
