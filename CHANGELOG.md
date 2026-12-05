@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.16 — retour de l'animation de la 0.46.13
+- La carte des Rx OK reprend exactement l'animation de la 0.46.13 (arcs lumineux, la carte part
+  vide puis les arcs se dessinent), à la demande de F4GOP. Les changements des 0.46.14 et 0.46.15
+  (traits fins, carte complète en première image) sont retirés.
+
 ## Version 0.46.15 — GIF de la carte : la carte complète d'abord
 - Le GIF « Coller en TX » commence par la carte complète (2 s), puis l'animation se rejoue.
   Partout où le GIF n'est pas animé (vignettes, aperçus, certains programmes), on voit toute la
