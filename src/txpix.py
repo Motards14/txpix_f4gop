@@ -74,10 +74,11 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.46.20"
+VERSION = "0.47"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
+CMP_GEOM, CMP_MIN = "683x728", (640, 640)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
 LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
 THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
 WF_RANGE = {"Faible": 40.0, "Normal": 30.0, "Fort": 20.0}   # écart minimal des couleurs (dB)
@@ -670,12 +671,21 @@ class Pill(ctk.CTkLabel):
                          font=ctk.CTkFont(size=12), height=26, padx=12)
         self.set(text, color)
 
-    def set(self, text, color):
+    compact = False                                     # 0.47 : mode réduit -> texte court
+
+    def set(self, text, color, short=None):
+        self._full = (text, color, short)
+        if Pill.compact and short:
+            text = short
         state = (text, str(color))
         if state == getattr(self, "_state", None):       # 0.46.6 : rien n'a changé, pas de redessin
             return
         self._state = state
         self.configure(text="●  " + tr(text), text_color=color)
+
+    def refresh(self):
+        if getattr(self, "_full", None):
+            self.set(*self._full)
 
 
 # --------------------------------------------------------------- interface
@@ -859,8 +869,12 @@ class App(ctk.CTk):
         self.title("TxPix F4GOP  v%s" % VERSION)
         self._set_icon()
         dmsg = self._setup_data_dir()             # 0.33 : Documents\TxPix ou dossier au choix
-        self.geometry(self._visible_geom(self.conf.get("win_geom") or "1330x1010"))
-        self.minsize(1100, 800)                   # 0.46.10 : avant 1260 x 940
+        if self.conf.get("compact"):              # 0.47 : mode réduit retrouvé
+            self.geometry(self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM))
+            self.minsize(*CMP_MIN)
+        else:
+            self.geometry(self._visible_geom(self.conf.get("win_geom") or "1330x1010"))
+            self.minsize(1100, 800)               # 0.46.10 : avant 1260 x 940
         self.radio_cfg = self.conf["radio"]
         self.q = queue.Queue()
         self.tx_busy = False
@@ -951,7 +965,9 @@ class App(ctk.CTk):
         threading.Thread(target=self._rig_poll, daemon=True).start()
         self.after(100, self._poll)
         self.after(400, self._restore_layout)
-        if self.conf.get("win_zoomed"):           # 0.46.10 : plein écran retrouvé
+        if self.conf.get("compact"):
+            self.after(450, lambda: self.set_compact(True, start=True))
+        elif self.conf.get("win_zoomed"):         # 0.46.10 : plein écran retrouvé
             self.after(300, self._zoom)
         self.after(2500, self._watch_geom)        # après la mise en place (pas d'enregistrement au lancement)
         self._shape_buttons(self)
@@ -1327,6 +1343,12 @@ class App(ctk.CTk):
             w.bind("<Button-1>", lambda e: self.freq_menu(self.fbox))
             w.configure(cursor="hand2")
         self.rig_mode = None
+        self._sigf = sigf
+        # 0.47 : mode réduit (deux programmes côte à côte sur un petit écran)
+        self.btn_compact = ctk.CTkButton(top, text="Mode réduit", width=96, height=26, corner_radius=12,
+                                         fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                                         font=ctk.CTkFont(size=12), command=lambda: self.set_compact(True))
+        self.btn_compact.pack(side="right", padx=(6, 12))
         self.pill_srv = Pill(top)
         self.pill_srv.pack(side="right", padx=(6, 16))
         self.pill_rig = Pill(top)
@@ -1342,6 +1364,7 @@ class App(ctk.CTk):
                            text_color=C_MUTED, font=ctk.CTkFont(size=11), cursor="hand2")
         ded.pack(side="right", padx=(6, 10))
         ded.bind("<Button-1>", lambda e: self.dedication())
+        self._ded = ded
 
         # --- séparateurs réglables à la souris (comme HFImage), positions gardées
         pw = dict(sashwidth=7, sashrelief="flat", bd=0, opaqueresize=True, sashcursor="sb_h_double_arrow")
@@ -1368,14 +1391,16 @@ class App(ctk.CTk):
         wfp = ctk.CTkFrame(self.pleft, fg_color=C_BG, corner_radius=0)
         self.pleft.add(wfp, minsize=110, stretch="always")
         self._left_wf(wfp)
-        stp = ctk.CTkFrame(self.pleft, fg_color=C_BG, corner_radius=0)
+        # 0.47 : enfant de la fenêtre (et non du séparateur) pour pouvoir passer à droite en mode réduit
+        stp = self._stp = ctk.CTkFrame(self, fg_color=C_BG, corner_radius=0)
         self.pleft.add(stp, minsize=110, height=LAYOUT0["stations"], stretch="never")
         self._left_stations(stp)
         self._style_panes()
 
         # --- à droite : grande image et onglets
-        right = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
+        right = self._right = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
         self.pmain.add(right, minsize=520, stretch="always")
+        self.cmp = None                           # 0.47 : partie droite du mode réduit (faite au 1er usage)
         self.tabs = ctk.CTkTabview(right, fg_color=C_CARD, corner_radius=14, border_width=1,
                                    border_color=C_BORDER, segmented_button_selected_color=C_ACCENT,
                                    command=self._tab_changed)
@@ -2316,17 +2341,17 @@ class App(ctk.CTk):
         if net is None:
             txt, col = ("Désactivé" if not self.conf.get("net_on", True) else
                         "Indiquez votre indicatif (Réglages)" if not self.callsign() else "—"), C_MUTED
-            self.pill_net.set("Hors ligne", C_OFF)
+            self.pill_net.set("Hors ligne", C_OFF, "0")
         elif net.connected:
             srv = net.servers()
             txt = tr("Connecté — {0} station(s) en ligne").format(n)
             if len(srv) > 1:
                 txt += "  (%d/%d %s)" % (sum(1 for _, ok in srv if ok), len(srv), tr("serveurs"))
             col = C_OK
-            self.pill_net.set(tr("{0} en ligne").format(n), C_OK)
+            self.pill_net.set(tr("{0} en ligne").format(n), C_OK, str(n))
         else:
             txt, col = tr("Connexion à {0}…").format(net.host), C_WARN
-            self.pill_net.set(tr("En ligne…"), C_WARN)
+            self.pill_net.set(tr("En ligne…"), C_WARN, "…")
         if hasattr(self, "lb_net"):
             self.lb_net.configure(text=txt, text_color=col)
 
@@ -3224,21 +3249,22 @@ class App(ctk.CTk):
         call = self.callsign()
         self._set_text(self.lb_call, call or "indicatif ?")
         if self.in_stream is not None:
-            self.pill_rx.set("Écoute %d Hz" % self.v_fc.get(), C_OK)
+            self.pill_rx.set("Écoute %d Hz" % self.v_fc.get(), C_OK, "%d Hz" % self.v_fc.get())
         else:
-            self.pill_rx.set("Écoute arrêtée", C_OFF)
+            self.pill_rx.set("Écoute arrêtée", C_OFF, "Arrêt")
         e = radio.rig_entry(self.radio_cfg["rig"])
         ptt = self.radio_cfg.get("ptt", "VOX")
         if e["kind"] == "none":
-            self.pill_rig.set("Pas de CAT · PTT %s" % ptt, C_OFF)
+            self.pill_rig.set("Pas de CAT · PTT %s" % ptt, C_OFF, ptt)
         elif self.rig_err:
-            self.pill_rig.set("Poste : pas de réponse", C_WARN)
+            self.pill_rig.set("Poste : pas de réponse", C_WARN, "CAT ?")
         else:
             name = getattr(self.rig, "model", "") or radio.rig_label(self.radio_cfg["rig"])
-            self.pill_rig.set(name, C_ACCENT)
+            self.pill_rig.set(name, C_ACCENT, name if len(name) <= 8 else name[:7] + "…")
         h = self.conf["hyb"]
         ok = bool(h.get("host") and h.get("url"))
-        self.pill_srv.set("Serveur %s" % (h.get("host") if ok else "non réglé"), C_OK if ok else C_WARN)
+        self.pill_srv.set("Serveur %s" % (h.get("host") if ok else "non réglé"), C_OK if ok else C_WARN,
+                          "FTP" if ok else "FTP ?")
         if hasattr(self, "lb_radio"):
             self._set_text(self.lb_radio, radio.describe(self.radio_cfg))
             self._set_text(self.lb_srv, ("%s  →  %s" % (h.get("host"), self.hyb_cfg()["url"]))
@@ -4877,6 +4903,9 @@ class App(ctk.CTk):
             self.msgbox.insert("end", "   ↳ %s\n" % e.get("text", ""), "trad")
             return
         snr = e.get("snr")
+        self._cmp_msg = "%s %s : %s" % (when[-8:-3] if len(when) >= 8 else when, e.get("call", ""), e.get("text", ""))
+        if getattr(self, "cmp_msg", None) is not None:
+            self.cmp_msg.configure(text=self._cmp_msg)
         self.msgbox.insert("end", ("→ " if e.get("mine") else "← ") + "%s  %-9s %s%s\n" % (
             when, e.get("call", ""), e.get("text", ""), ("   (S/N %+.0f dB)" % snr) if snr is not None else ""))
 
@@ -5929,6 +5958,7 @@ class App(ctk.CTk):
             img.load()
             if not (path.lower().endswith(".gif") and self._set_anim(self.rx_pic, path)):
                 self._set_pic(self.rx_pic, img.convert("RGB"))
+            self._cmp_show(path, img)
             self._set_thumb(img.convert("RGB"))
             name = os.path.basename(path)
             snr = self.snr_of.get(name)
@@ -6197,6 +6227,129 @@ class App(ctk.CTk):
             if p is not None:
                 p.configure(bg=col)
 
+    # ------------------------------------------- 0.47 : mode réduit
+    def _build_compact(self):
+        """Partie droite du mode réduit : dernière image, dernier message, boutons."""
+        f = self.cmp = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
+        c = card(f, "Dernière image", C_ACCENT)
+        c.pack(fill="x", padx=(4, 0), pady=(0, 4))
+        c.header.pack_configure(padx=8, pady=(6, 0))
+        self.cmp_from = ctk.CTkLabel(c.header, text="", text_color=C_ACCENT, font=ctk.CTkFont(size=11))
+        self.cmp_from.pack(side="right")
+        self.cmp_pic = imageview.ImageView(c, placeholder=tr("En attente d'une image…"), width=300, height=180,
+                                           bg=self._pic_bg())
+        self.cmp_pic.pack(fill="x", padx=8, pady=(4, 8))
+        self.cmp_slot = ctk.CTkFrame(f, fg_color=C_BG, corner_radius=0)     # liste des stations
+        self.cmp_slot.pack(fill="both", expand=True, padx=(4, 0))
+        self.cmp_pic.bind("<Double-Button-1>", lambda e: self.open_current())
+        m = card(f, "Dernier message", C_ACCENT)
+        m.pack(fill="x", padx=(4, 0), pady=(0, 4))
+        m.header.pack_configure(padx=8, pady=(6, 0))
+        self.cmp_msg = ctk.CTkLabel(m, text=getattr(self, "_cmp_msg", "") or tr("Aucun message"),
+                                    text_color=C_TEXT, font=ctk.CTkFont(size=12), anchor="w", justify="left",
+                                    wraplength=290, cursor="hand2")
+        self.cmp_msg.pack(fill="x", padx=10, pady=(2, 8))
+        self.cmp_msg.bind("<Button-1>", lambda e: (self.set_compact(False), self.tabs.set("Messages")))
+        b = ctk.CTkFrame(f, fg_color="transparent")
+        b.pack(fill="x", padx=(4, 0), pady=(0, 2))
+        b.grid_columnconfigure((0, 1, 2), weight=1, uniform="c")
+        ctk.CTkButton(b, text="Mode complet", height=28, fg_color=C_ACCENT,
+                      font=ctk.CTkFont(size=12, weight="bold"),
+                      command=lambda: self.set_compact(False)).grid(row=0, column=0, sticky="ew", padx=(0, 3))
+        ctk.CTkButton(b, text="Carte", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=self.open_map).grid(row=0, column=1, sticky="ew", padx=3)
+        ctk.CTkButton(b, text="Réglages", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+                      command=lambda: (self.set_compact(False), self.tabs.set("Réglages"))).grid(
+            row=0, column=2, sticky="ew", padx=(3, 0))
+        if self.current:
+            self._cmp_show(self.current)
+
+    def _cmp_show(self, path, img=None):
+        if self.cmp is None or not path:
+            return
+        try:
+            if img is None:
+                img = Image.open(path)
+                img.load()
+            if not (path.lower().endswith(".gif") and self._set_anim(self.cmp_pic, path)):
+                self._set_pic(self.cmp_pic, img.convert("RGB"))
+            name = os.path.basename(path)
+            self.cmp_from.configure(text="%s · %s" % (name.split("_")[0], time.strftime(
+                "%H:%M", time.localtime(os.path.getmtime(path)))))
+        except Exception:
+            pass
+
+    def set_compact(self, on, start=False):
+        """0.47 : mode réduit (fenêtre d'environ 683 x 728 pour tenir à côté d'HFImage sur un écran
+        de 1366 x 768) ou mode complet. Chaque mode garde sa taille et sa place."""
+        on = bool(on)
+        if not start and on == bool(self.conf.get("compact")):
+            return
+        if not start:
+            self._geom_save()                     # taille du mode qu'on quitte
+        try:
+            self.state("normal")
+        except tk.TclError:
+            pass
+        self.conf["compact"] = on
+        Pill.compact = on
+        if on:
+            if self.cmp is None:
+                self._build_compact()
+            self.pmain.forget(self._right)
+            self.pmain.add(self.cmp, minsize=280, stretch="always")
+            self.pleft.forget(self._stp)          # stations à droite, sous l'image
+            self._stp.pack(in_=self.cmp_slot, fill="both", expand=True)
+            self._stp.lift()
+            for w in (self._ded, self._sigf, self.btn_compact):
+                w.pack_forget()
+            self.minsize(*CMP_MIN)
+            if not start:
+                self.geometry(self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM))
+        else:
+            if self.cmp is not None:
+                self.pmain.forget(self.cmp)
+                self._stp.pack_forget()
+                self.pleft.add(self._stp, minsize=110, height=LAYOUT0["stations"], stretch="never")
+                self._stp.lift()
+            self.pmain.add(self._right, minsize=520, stretch="always")
+            self.btn_compact.pack(side="right", padx=(6, 12), before=self.pill_srv)
+            self._ded.pack(side="right", padx=(6, 10), after=self.pill_net)
+            self._sigf.pack(side="left", padx=4, after=self.fbox)
+            self.geometry(self._visible_geom(self.conf.get("win_geom") or "1330x1010"))
+        for p in (self.pill_net, self.pill_rx, self.pill_rig, self.pill_srv):
+            try:                                  # pastilles plus serrées en mode réduit
+                p.configure(padx=9 if on else 12, font=ctk.CTkFont(size=11 if on else 12))
+                p.pack_configure(padx=2 if on else 6)
+            except (tk.TclError, ValueError):
+                pass
+            p.refresh()
+        self.pill_srv.pack_configure(padx=(2, 6) if on else (6, 16))
+        self.lb_freq.configure(font=ctk.CTkFont(family="Consolas", size=20 if on else 24, weight="bold"))
+        self.fbox.pack_configure(padx=(6, 4) if on else (14, 8))
+        self.lb_call.pack_configure(padx=2 if on else 6)
+        if on:
+            self.lb_mhz.pack_forget()
+        elif not self.lb_mhz.winfo_ismapped():
+            self.lb_mhz.pack(side="left", padx=(0, 6), pady=4, after=self.lb_freq)
+        self.save_conf()
+        self.after(150, self._place_compact if on else self._back_full)
+
+    def _place_compact(self):
+        try:
+            self.update_idletasks()
+            self.pmain.sash_place(0, 345, 0)
+            self.update_idletasks()
+            self.ptop.sash_place(0, 0, self.rx_h0)
+        except (tk.TclError, IndexError):
+            pass
+
+    def _back_full(self):
+        self._fit_minsize()
+        self._restore_layout()
+        if self.conf.get("win_zoomed"):
+            self._zoom()
+
     # ------------------------------------------- 0.46.10 : taille et place de la fenêtre gardées
     @staticmethod
     def _on_a_screen(x, y):
@@ -6241,6 +6394,11 @@ class App(ctk.CTk):
         if st == "iconic":                        # réduite dans la barre des tâches : on ne touche à rien
             return
         zoomed = st == "zoomed"
+        if self.conf.get("compact"):              # 0.47 : taille et place du mode réduit à part
+            if not zoomed:
+                self.conf["win_geom_cmp"] = self.geometry()
+            self.save_conf()
+            return
         if not zoomed:
             self.conf["win_geom"] = self.geometry()
         self.conf["win_zoomed"] = zoomed
@@ -6262,6 +6420,9 @@ class App(ctk.CTk):
     def _fit_minsize(self):
         """0.46.10 : largeur minimale selon la police et la langue : les titres des onglets doivent
         tenir (police normale : environ 1100 ; Arial +2 gras : environ 1200)."""
+        if self.conf.get("compact"):
+            self.minsize(*CMP_MIN)
+            return
         try:
             self.update_idletasks()
             need = self.pmain.sash_coord(0)[0] + self.tabs._segmented_button.winfo_reqwidth() + 60

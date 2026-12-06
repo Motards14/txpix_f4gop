@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47 — mode réduit
+- Nouveau bouton « Mode réduit » (en haut à droite) : TxPix tient dans une moitié d'écran de
+  1366 × 768 (683 × 728), pour l'utiliser à côté d'HFImage. Réception, boutons et cascade à gauche ;
+  dernière image, stations / Rx OK, dernier message à droite ; pastilles raccourcies.
+- Bouton « Mode complet » pour revenir. Chaque mode garde sa taille et sa place ; TxPix redémarre
+  dans le dernier mode utilisé.
+
 ## Version 0.46.20 — PTT par CAT avec Thetis / PowerSDR
 - Thetis et PowerSDR (Hermes, ANAN, Flex 1500/3000/5000…) se présentent comme un TS-2000 mais
   n'émettent pas sur « TX1; ». TxPix les reconnaît maintenant (réponse à « ZZFA; ») et passe en
