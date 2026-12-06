@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.1 — mode réduit : RX / TX
+- Mode réduit : boutons RX | TX au-dessus de l'image (image reçue / image à émettre, clic pour la
+  choisir), qui suivent l'émission et la réception comme les onglets du mode complet.
+- Image plus grande, liste des stations plus petite, barre réglable entre les deux (position gardée).
+- Légende des stations sur deux lignes ; dernier message limité à trois lignes.
+
 ## Version 0.47 — mode réduit
 - Nouveau bouton « Mode réduit » (en haut à droite) : TxPix tient dans une moitié d'écran de
   1366 × 768 (683 × 728), pour l'utiliser à côté d'HFImage. Réception, boutons et cascade à gauche ;

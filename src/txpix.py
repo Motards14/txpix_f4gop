@@ -74,7 +74,7 @@ except Exception:            # PortAudio absent
     sd = None
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47"
+VERSION = "0.47.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1425,7 +1425,8 @@ class App(ctk.CTk):
         self.after(5000, self._prebuild_pages)
         self.after(1500, self._first_run_wizard)          # 0.45 : assistant au premier lancement
         _set = self.tabs.set
-        self.tabs.set = lambda name: (self._ensure_page(name), _set(name))
+        self.tabs.set = lambda name: (self._ensure_page(name), _set(name),
+                                      name in ("RX", "TX") and self._cmp_side_set(name))
         mh = ctk.CTkFrame(self.tabs.tab("Messages"), fg_color="transparent")      # 0.46.1
         mh.pack(fill="x", padx=6)
         ctk.CTkButton(mh, text="Effacer les messages", width=160, fg_color=C_CARD2, text_color=C_TEXT,
@@ -1592,8 +1593,9 @@ class App(ctk.CTk):
         self.lb_okn.pack(side="right", padx=3)
         self.ok_list = ctk.CTkScrollableFrame(op, fg_color=C_CARD2, corner_radius=6, height=120, width=60)
         self.ok_list.pack(fill="both", expand=True)
-        ctk.CTkLabel(c, text="* = en émission    ● en ligne  ○ entendue    IMG image · TXT message · OK Rx OK",
-                     text_color=C_MUTED, font=ctk.CTkFont(size=9), height=13).pack(anchor="w", padx=8, pady=(1, 4))
+        self._st_legend = ctk.CTkLabel(c, text="* = en émission    ● en ligne  ○ entendue    IMG image · TXT message · OK Rx OK",
+                                       text_color=C_MUTED, font=ctk.CTkFont(size=9), height=13, justify="left")
+        self._st_legend.pack(anchor="w", padx=8, pady=(1, 4))
         self.stations = {}            # indicatif -> dict(time, snr, dial, path, kind)
         self._st_sig = None
 
@@ -3456,6 +3458,7 @@ class App(ctk.CTk):
         if img is None:
             view.placeholder = text or getattr(view, "default_text", "")
         view.set_image(img)
+        self._cmp_mirror(view, ("pic", img, text or getattr(view, "default_text", "")))
 
     def _set_anim(self, view, src):
         """GIF animé (octets ou chemin) joué en boucle ; image fixe si ce n'est pas un GIF animé."""
@@ -3465,6 +3468,7 @@ class App(ctk.CTk):
             frames, durs = [], []
         if len(frames) > 1:
             view.set_animation(frames, durs)
+            self._cmp_mirror(view, ("anim", frames, durs))
             return True
         return False
 
@@ -4904,6 +4908,8 @@ class App(ctk.CTk):
             return
         snr = e.get("snr")
         self._cmp_msg = "%s %s : %s" % (when[-8:-3] if len(when) >= 8 else when, e.get("call", ""), e.get("text", ""))
+        if len(self._cmp_msg) > 125:              # 0.47.1 : 3 lignes au plus, la suite dans Messages
+            self._cmp_msg = self._cmp_msg[:122].rstrip() + "…"
         if getattr(self, "cmp_msg", None) is not None:
             self.cmp_msg.configure(text=self._cmp_msg)
         self.msgbox.insert("end", ("→ " if e.get("mine") else "← ") + "%s  %-9s %s%s\n" % (
@@ -5958,7 +5964,8 @@ class App(ctk.CTk):
             img.load()
             if not (path.lower().endswith(".gif") and self._set_anim(self.rx_pic, path)):
                 self._set_pic(self.rx_pic, img.convert("RGB"))
-            self._cmp_show(path, img)
+            if self.cmp is not None and self._cmp_side == "RX":
+                self._cmp_paint()
             self._set_thumb(img.convert("RGB"))
             name = os.path.basename(path)
             snr = self.snr_of.get(name)
@@ -6223,7 +6230,7 @@ class App(ctk.CTk):
         if getattr(self, "look_name", look.TXPIX) != look.TXPIX:
             col = SASH_COL[i]                      # ambiance : séparateurs discrets (liseré trop vif)
         for p in (getattr(self, "pmain", None), getattr(self, "ptop", None), getattr(self, "pleft", None),
-                  getattr(self, "plists", None)):
+                  getattr(self, "plists", None), getattr(self, "cmp_pw", None)):
             if p is not None:
                 p.configure(bg=col)
 
@@ -6231,19 +6238,33 @@ class App(ctk.CTk):
     def _build_compact(self):
         """Partie droite du mode réduit : dernière image, dernier message, boutons."""
         f = self.cmp = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
-        c = card(f, "Dernière image", C_ACCENT)
-        c.pack(fill="x", padx=(4, 0), pady=(0, 4))
-        c.header.pack_configure(padx=8, pady=(6, 0))
-        self.cmp_from = ctk.CTkLabel(c.header, text="", text_color=C_ACCENT, font=ctk.CTkFont(size=11))
+        # 0.47.1 : image | stations séparées par une barre réglable à la souris (position gardée)
+        self.cmp_pw = tk.PanedWindow(f, orient="vertical", sashwidth=7, sashrelief="flat", bd=0,
+                                     opaqueresize=True, sashcursor="sb_v_double_arrow")
+        c = card(self.cmp_pw)
+        hd = ctk.CTkFrame(c, fg_color="transparent")
+        hd.pack(fill="x", padx=8, pady=(6, 0))
+        # 0.47.1 : image reçue (RX) ou image à émettre (TX), comme les onglets du mode complet
+        self.cmp_seg = ctk.CTkSegmentedButton(hd, values=["RX", "TX"], height=24, width=110,
+                                              selected_color=C_ACCENT, command=self._cmp_side_set)
+        self.cmp_seg.pack(side="left")
+        self.cmp_from = ctk.CTkLabel(hd, text="", text_color=C_ACCENT, font=ctk.CTkFont(size=11))
         self.cmp_from.pack(side="right")
         self.cmp_pic = imageview.ImageView(c, placeholder=tr("En attente d'une image…"), width=300, height=180,
                                            bg=self._pic_bg())
-        self.cmp_pic.pack(fill="x", padx=8, pady=(4, 8))
-        self.cmp_slot = ctk.CTkFrame(f, fg_color=C_BG, corner_radius=0)     # liste des stations
-        self.cmp_slot.pack(fill="both", expand=True, padx=(4, 0))
-        self.cmp_pic.bind("<Double-Button-1>", lambda e: self.open_current())
+        self.cmp_pic.pack(fill="both", expand=True, padx=8, pady=(4, 8))
+        self.cmp_pic.bind("<ButtonPress-1>", lambda e: setattr(self, "_cmp_p0", (e.x, e.y)), add="+")
+        self.cmp_pic.bind("<ButtonRelease-1>", self._cmp_pic_click, add="+")
+        self.cmp_pic.bind("<Double-Button-1>", lambda e: self._cmp_side == "RX" and self.current and
+                          self.open_current(), add="+")
+        self.cmp_slot = ctk.CTkFrame(self.cmp_pw, fg_color=C_BG, corner_radius=0)     # liste des stations
+        self.cmp_pw.add(c, minsize=150, height=int(self.conf.get("cmp_split", 300)), stretch="always")
+        self.cmp_pw.add(self.cmp_slot, minsize=120, stretch="always")
+        self.cmp_pw.bind("<ButtonRelease-1>", lambda e: self._cmp_split_save(), add="+")
+        self._style_panes()
+
         m = card(f, "Dernier message", C_ACCENT)
-        m.pack(fill="x", padx=(4, 0), pady=(0, 4))
+        m.pack(side="bottom", fill="x", padx=(4, 0), pady=(4, 4))
         m.header.pack_configure(padx=8, pady=(6, 0))
         self.cmp_msg = ctk.CTkLabel(m, text=getattr(self, "_cmp_msg", "") or tr("Aucun message"),
                                     text_color=C_TEXT, font=ctk.CTkFont(size=12), anchor="w", justify="left",
@@ -6251,7 +6272,7 @@ class App(ctk.CTk):
         self.cmp_msg.pack(fill="x", padx=10, pady=(2, 8))
         self.cmp_msg.bind("<Button-1>", lambda e: (self.set_compact(False), self.tabs.set("Messages")))
         b = ctk.CTkFrame(f, fg_color="transparent")
-        b.pack(fill="x", padx=(4, 0), pady=(0, 2))
+        b.pack(side="bottom", fill="x", padx=(4, 0), pady=(0, 2), before=m)
         b.grid_columnconfigure((0, 1, 2), weight=1, uniform="c")
         ctk.CTkButton(b, text="Mode complet", height=28, fg_color=C_ACCENT,
                       font=ctk.CTkFont(size=12, weight="bold"),
@@ -6261,23 +6282,64 @@ class App(ctk.CTk):
         ctk.CTkButton(b, text="Réglages", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                       command=lambda: (self.set_compact(False), self.tabs.set("Réglages"))).grid(
             row=0, column=2, sticky="ew", padx=(3, 0))
-        if self.current:
-            self._cmp_show(self.current)
+        self.cmp_pw.pack(side="top", fill="both", expand=True)     # après le message et les boutons
+        self._cmp_side_set(getattr(self, "_cmp_side", "RX"))
 
-    def _cmp_show(self, path, img=None):
-        if self.cmp is None or not path:
-            return
+    def _cmp_split_save(self):
         try:
-            if img is None:
-                img = Image.open(path)
-                img.load()
-            if not (path.lower().endswith(".gif") and self._set_anim(self.cmp_pic, path)):
-                self._set_pic(self.cmp_pic, img.convert("RGB"))
-            name = os.path.basename(path)
-            self.cmp_from.configure(text="%s · %s" % (name.split("_")[0], time.strftime(
-                "%H:%M", time.localtime(os.path.getmtime(path)))))
-        except Exception:
+            self.conf["cmp_split"] = int(self.cmp_pw.sash_coord(0)[1])
+            self.save_conf()
+        except (tk.TclError, IndexError):
             pass
+
+    def _cmp_mirror(self, view, what):
+        """0.47.1 : ce qui est affiché en RX / TX, recopié dans l'image du mode réduit."""
+        side = "RX" if view is getattr(self, "rx_pic", None) else "TX" if view is getattr(self, "tx_pic", None) else None
+        if side is None:
+            return
+        if not hasattr(self, "_cmp_last"):
+            self._cmp_last = {}
+        self._cmp_last[side] = what
+        if self.cmp is not None and getattr(self, "_cmp_side", "RX") == side:
+            self._cmp_paint()
+
+    def _cmp_paint(self):
+        side = getattr(self, "_cmp_side", "RX")
+        what = getattr(self, "_cmp_last", {}).get(side)
+        v = self.cmp_pic
+        if what is None:
+            v.placeholder = tr("En attente d'une image…") if side == "RX" else tr("Cliquez ici pour ouvrir une image")
+            v.set_image(None)
+        elif what[0] == "anim":
+            v.set_animation(what[1], what[2])
+        else:
+            if what[1] is None:
+                v.placeholder = tr(what[2])
+            v.set_image(what[1])
+        if side == "RX":
+            p = self.current
+            self.cmp_from.configure(text="%s · %s" % (os.path.basename(p).split("_")[0], time.strftime(
+                "%H:%M", time.localtime(os.path.getmtime(p)))) if p and os.path.exists(p) else "")
+        else:
+            self.cmp_from.configure(text=self.cell[("tx", "size")].cget("text") if self.src_img is not None
+                                    and ("tx", "size") in self.cell else "")
+
+    def _cmp_side_set(self, side):
+        self._cmp_side = side if side in ("RX", "TX") else "RX"
+        if self.cmp is None:
+            return
+        if self.cmp_seg.get() != self._cmp_side:
+            self.cmp_seg.set(self._cmp_side)
+        self._cmp_paint()
+
+    def _cmp_pic_click(self, e):
+        """Mode réduit : clic sur l'image TX -> choix de l'image (double-clic en RX : ouverture)."""
+        p0 = getattr(self, "_cmp_p0", None)
+        self._cmp_p0 = None
+        if p0 is None or abs(e.x - p0[0]) > 4 or abs(e.y - p0[1]) > 4:
+            return
+        if self._cmp_side == "TX" and not self.tx_busy:
+            self.choose_image()
 
     def set_compact(self, on, start=False):
         """0.47 : mode réduit (fenêtre d'environ 683 x 728 pour tenir à côté d'HFImage sur un écran
@@ -6325,6 +6387,7 @@ class App(ctk.CTk):
                 pass
             p.refresh()
         self.pill_srv.pack_configure(padx=(2, 6) if on else (6, 16))
+        self._st_legend.configure(wraplength=300 if on else 0, height=26 if on else 13)
         self.lb_freq.configure(font=ctk.CTkFont(family="Consolas", size=20 if on else 24, weight="bold"))
         self.fbox.pack_configure(padx=(6, 4) if on else (14, 8))
         self.lb_call.pack_configure(padx=2 if on else 6)
@@ -6339,6 +6402,9 @@ class App(ctk.CTk):
         try:
             self.update_idletasks()
             self.pmain.sash_place(0, 345, 0)
+            self.update_idletasks()
+            h = self.cmp_pw.winfo_height()
+            self.cmp_pw.sash_place(0, 0, max(150, min(h - 120, int(self.conf.get("cmp_split", 300)))))
             self.update_idletasks()
             self.ptop.sash_place(0, 0, self.rx_h0)
         except (tk.TclError, IndexError):
