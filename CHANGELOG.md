@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.46.20 — PTT par CAT avec Thetis / PowerSDR
+- Thetis et PowerSDR (Hermes, ANAN, Flex 1500/3000/5000…) se présentent comme un TS-2000 mais
+  n'émettent pas sur « TX1; ». TxPix les reconnaît maintenant (réponse à « ZZFA; ») et passe en
+  émission par ZZTX1; / ZZTX0;. « Tester le CAT » l'indique (rapport de N9LV).
+
 ## Version 0.46.19 — carte : étiquettes bien placées
 - Carte des Rx OK : plus aucune étiquette posée sur une autre (avant, une étiquette sans place libre
   était posée sur sa voisine et pouvait la cacher). Recherche dans plus de directions, plusieurs

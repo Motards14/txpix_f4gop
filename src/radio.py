@@ -575,6 +575,15 @@ class KenwoodRig(RigBase):
             self.close()
             raise RuntimeError(f"pas de réponse du poste sur {self.port} à {self.baud} bauds "
                                f"(vitesse ? menu « COM port » du poste)")
+        # 0.46.20 : Thetis / PowerSDR (Hermes, ANAN, Flex 1500/3000/5000…) se présentent comme un
+        # TS-2000 mais n'émettent pas sur « TX1; » : on les reconnaît à leurs commandes « ZZ »
+        # et le PTT passe par ZZTX1; / ZZTX0; (rapport de N9LV)
+        self.zz = False
+        if self.model not in KENWOOD_NATIVE - {"TS-2000"}:     # vrais Kenwood récents : rien à essayer
+            try:
+                self.zz = self.query("ZZFA;", 0.4).startswith("ZZFA")
+            except Exception:
+                self.zz = False
 
     def query(self, cmd, timeout=0.6):
         with self.lock:
@@ -656,7 +665,9 @@ class KenwoodRig(RigBase):
             time.sleep(0.15)
 
     def ptt(self, on, rear=True):
-        if on:
+        if getattr(self, "zz", False):                  # 0.46.20 : Thetis / PowerSDR
+            self.write("ZZTX1;" if on else "ZZTX0;")
+        elif on:
             self.write("TX1;" if rear else "TX0;")
         else:
             self.write("RX;")
