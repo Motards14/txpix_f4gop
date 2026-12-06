@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.2 — fichiers de diagnostic
+- Trois fichiers dans le dossier Documents, pour trouver la cause d'un blocage ou d'un plantage :
+  TxPix_demarrage.txt (chaque étape du démarrage ; la dernière ligne dit où TxPix s'est arrêté),
+  TxPix_plantage.txt (ce que faisait chaque tâche au moment d'un plantage, même d'un pilote,
+  et les erreurs non prévues), TxPix_journal.txt (copie du Journal, 1 Mo au plus).
+- Ces fichiers ne sont jamais envoyés : on les joint soi-même à un e-mail.
+
 ## Version 0.47.1 — mode réduit : RX / TX
 - Mode réduit : boutons RX | TX au-dessus de l'image (image reçue / image à émettre, clic pour la
   choisir), qui suivent l'émission et la réception comme les onglets du mode complet.

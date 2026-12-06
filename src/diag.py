@@ -1,0 +1,118 @@
+"""TxPix 0.47.2 : fichiers de diagnostic dans le dossier Documents.
+
+- TxPix_demarrage.txt : chaque étape du démarrage (refait à chaque lancement). Si TxPix se bloque,
+  la dernière ligne dit où.
+- TxPix_plantage.txt : en cas de plantage (même d'un pilote, « 0xc0000374 »…), ce que faisait
+  chaque tâche de TxPix à cet instant, et les erreurs Python non rattrapées.
+- TxPix_journal.txt : copie du Journal (1 Mo au plus, l'ancien est gardé en .old).
+Ces fichiers ne sont jamais envoyés : l'OM les joint lui-même à un message s'il le veut.
+"""
+import faulthandler
+import os
+import platform
+import sys
+import threading
+import time
+import traceback
+
+DIR = ""
+_start = None
+_crash = None
+_journal = None
+_lock = threading.Lock()
+_t0 = time.time()
+JOURNAL_MAX = 1_000_000
+
+
+def _docs():
+    try:
+        import datadir
+        return datadir.documents_dir()
+    except Exception:
+        return os.path.join(os.path.expanduser("~"), "Documents")
+
+
+def path(name):
+    return os.path.join(DIR, "TxPix_" + name + ".txt")
+
+
+def start():
+    """Tout au début du programme : fichier de démarrage et enregistreur de plantage."""
+    global DIR, _start, _crash
+    try:
+        DIR = _docs()
+        os.makedirs(DIR, exist_ok=True)
+        _start = open(path("demarrage"), "w", encoding="utf-8", buffering=1)
+        _start.write("TxPix F4GOP : démarrage du %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+        _start.write("Windows / système : %s ; Python %s ; programme : %s\n" % (
+            platform.platform(), platform.python_version(), sys.executable))
+        _start.flush()
+    except Exception:
+        _start = None
+    try:
+        p = path("plantage")
+        if os.path.exists(p) and os.path.getsize(p) > 300_000:
+            os.replace(p, p + ".old")
+        _crash = open(p, "a", encoding="utf-8")
+        _crash.write("\n=== TxPix lancé le %s ===\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+        _crash.flush()
+        faulthandler.enable(file=_crash, all_threads=True)
+
+        def hook(t, v, tb):
+            crash_text("Erreur non rattrapée", "".join(traceback.format_exception(t, v, tb)))
+            sys.__excepthook__(t, v, tb)
+        sys.excepthook = hook
+
+        def thook(a):
+            crash_text("Erreur dans la tâche « %s »" % getattr(a.thread, "name", "?"),
+                       "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
+        threading.excepthook = thook
+    except Exception:
+        _crash = None
+
+
+def step(txt):
+    """Une étape du démarrage (temps écoulé depuis le lancement)."""
+    if _start is None:
+        return
+    try:
+        _start.write("%6.2f s  %s\n" % (time.time() - _t0, txt))
+        _start.flush()
+    except Exception:
+        pass
+
+
+def started():
+    step("démarrage terminé, fenêtre prête")
+
+
+def crash_text(title, text):
+    if _crash is None:
+        return
+    try:
+        with _lock:
+            _crash.write("%s  %s\n%s\n" % (time.strftime("%H:%M:%S"), title, text))
+            _crash.flush()
+    except Exception:
+        pass
+
+
+def journal(line):
+    """Copie d'une ligne du Journal sur le disque."""
+    global _journal
+    try:
+        with _lock:
+            if _journal is None:
+                p = path("journal")
+                if os.path.exists(p) and os.path.getsize(p) > JOURNAL_MAX:
+                    os.replace(p, p + ".old")
+                _journal = open(p, "a", encoding="utf-8")
+                _journal.write("\n=== %s ===\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+            _journal.write(line.rstrip("\n") + "\n")
+            _journal.flush()
+            if _journal.tell() > JOURNAL_MAX:
+                _journal.close()
+                _journal = None
+                os.replace(path("journal"), path("journal") + ".old")
+    except Exception:
+        _journal = None

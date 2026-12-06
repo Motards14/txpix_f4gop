@@ -9,6 +9,9 @@ Interface : CustomTkinter (thème sombre ou clair), fenêtres TX et RX côte à 
 """
 import time as _time
 _T0 = _time.time()                # 0.34 : temps d'ouverture affiché dans le Journal
+import diag                       # 0.47.2 : TxPix_demarrage / _plantage / _journal.txt dans Documents
+diag.start()
+diag.step("chargement des bibliothèques")
 import contextlib
 import io
 import json
@@ -32,6 +35,7 @@ for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXP
            "VECLIB_MAXIMUM_THREADS"):
     os.environ.setdefault(_v, "1")
 import customtkinter as ctk
+diag.step("interface (customtkinter) chargée")
 import numpy as np
 import dsp                 # 0.34 : filtres en numpy seul (scipy retiré : ouverture plus rapide)
 
@@ -68,13 +72,15 @@ import txedit
 import bubbles
 import audio
 
+diag.step("ouverture de la carte son (PortAudio : liste des pilotes audio)…")
 try:
     import sounddevice as sd
 except Exception:            # PortAudio absent
     sd = None
+diag.step("carte son : %s" % ("PortAudio prêt" if sd is not None else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.1"
+VERSION = "0.47.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -855,6 +861,7 @@ def _timed(label):
 
 class App(ctk.CTk):
     def __init__(self):
+        diag.step("TxPix %s : lecture des réglages" % VERSION)
         self.conf, first_msg = load_conf()
         if not self.conf.get("lang"):             # 0.31 : langue d'HFImage, sinon celle de Windows
             try:
@@ -865,10 +872,14 @@ class App(ctk.CTk):
             self.conf["lang"] = self.conf.get("lang") or lang.i18n.detect_lang()
         lang.install(self.conf["lang"])
         self.look_name = apply_look(self.conf)
+        diag.step("création de la fenêtre")
         super().__init__(fg_color=C_BG)
+        self.report_callback_exception = self._tk_error      # 0.47.2 : erreurs aussi dans TxPix_plantage.txt
         self.title("TxPix F4GOP  v%s" % VERSION)
         self._set_icon()
+        diag.step("dossier de travail")
         dmsg = self._setup_data_dir()             # 0.33 : Documents\TxPix ou dossier au choix
+        diag.step("dossier : %s" % DATA_DIR)
         if self.conf.get("compact"):              # 0.47 : mode réduit retrouvé
             self.geometry(self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM))
             self.minsize(*CMP_MIN)
@@ -955,12 +966,17 @@ class App(ctk.CTk):
         self._imgs = {}
         os.makedirs(RX_DIR, exist_ok=True)
         self._style_ttk()
+        diag.step("réglages de la fenêtre")
         self._init_vars()
+        diag.step("construction de la fenêtre (liste des cartes son…)")
         self._build()
+        diag.step("images reçues et log")
         self._load_gallery()
         self._load_log()
+        diag.step("aperçu TX")
         self._update_preview()
         self._update_pills()
+        diag.step("lancement des tâches (poste radio, affichage)")
         self.protocol("WM_DELETE_WINDOW", self._close_request)     # 0.34 : « Fermer TxPix ? »
         threading.Thread(target=self._rig_poll, daemon=True).start()
         self.after(100, self._poll)
@@ -976,10 +992,12 @@ class App(ctk.CTk):
         if dmsg:
             self.log(dmsg)
         self.after_idle(lambda: setattr(self, "_ready_s", _time.time() - _T0))     # 0.44.3
+        self.after_idle(diag.started)
         self.after(1500, self._tidy_root)                                          # 0.44.11
         self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
         self.log("%s : %s" % (tr("Dossier de TxPix"), DATA_DIR))
+        self.log("%s : %s" % (tr("Fichiers de diagnostic"), diag.path("*")))
         self.after(1200, self.net_start)          # 0.35 : stations en ligne
         for old, new in getattr(self, "_dev_note", []):
             self.log(tr("Carte son : {0} remplacée par {1} (même carte, sans doublons)").format(old, new))
@@ -1001,6 +1019,16 @@ class App(ctk.CTk):
             self.log("Indiquez votre indicatif (Réglages).")
         if self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
             self.after(800, self.toggle_rx)
+
+    def _tk_error(self, exc, val, tb):
+        """0.47.2 : erreur dans un clic ou un rafraîchissement : notée dans TxPix_plantage.txt."""
+        txt = "".join(traceback.format_exception(exc, val, tb))
+        diag.crash_text("Erreur dans l'interface", txt)
+        try:
+            self.log("Erreur : %s" % val)
+        except Exception:
+            pass
+        sys.stderr and sys.stderr.write(txt)
 
     # ---------------------------------------------------- fonctions pour radiodlg
     def log_exc(self, where, e):
@@ -1071,8 +1099,11 @@ class App(ctk.CTk):
             if radio.rig_entry(cfg["rig"])["kind"] == "none":
                 return None
             try:
+                diag.step("poste radio : ouverture %s %s…" % (cfg.get("rig"), cfg.get("port") or cfg.get("host") or ""))
                 r = radio.make_rig(cfg)
+                diag.step("poste radio : %s" % getattr(r, "model", "ouvert"))
             except Exception as e:
+                diag.step("poste radio : %s" % e)
                 r = self._shared_rig(cfg, e)        # 0.43.1 : port COM pris par HFImage ?
                 if r is None:
                     raise
@@ -2239,6 +2270,7 @@ class App(ctk.CTk):
 
     def net_start(self):
         """(Re)lance la présence sur Internet selon les réglages."""
+        diag.step("stations en ligne : connexion")
         old, self.net = self.net, None
         if old is not None:
             threading.Thread(target=old.stop, daemon=True).start()
@@ -3444,7 +3476,9 @@ class App(ctk.CTk):
         self._update_pills()
 
     def log(self, txt):
-        self.logbox.insert("end", time.strftime("%H:%M:%S  ") + tr(txt) + "\n")
+        line = time.strftime("%H:%M:%S  ") + tr(txt) + "\n"
+        diag.journal(line)                        # 0.47.2 : Journal gardé dans TxPix_journal.txt
+        self.logbox.insert("end", line)
         self.logbox.see("end")
 
     def set_status(self, txt):
@@ -5330,10 +5364,12 @@ class App(ctk.CTk):
             def cb(indata, n, t, status):
                 raw.put(indata[:, 0].copy())
             try:
+                diag.step("écoute : ouverture de l'entrée audio « %s »…" % self.v_in.get())
                 self.in_stream = sd.InputStream(samplerate=FS_CARD, channels=1, dtype="float32",
                                                 device=self._dev_index(self.v_in.get()),
                                                 callback=cb, blocksize=4800)
                 self.in_stream.start()
+                diag.step("écoute : entrée audio ouverte")
             except Exception as e:
                 self.in_stream = None
                 self.sw_rx.deselect()

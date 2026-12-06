@@ -1,4 +1,4 @@
-TxPix F4GOP  -  version 0.47.1
+TxPix F4GOP  -  version 0.47.2
 ============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls

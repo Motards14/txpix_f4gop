@@ -534,6 +534,7 @@ ROWS = [
     ("Dernier message", "Last message", "Letzte Nachricht", "Último mensaje", "Ultimo messaggio", "最新消息", "Последнее сообщение"),
     ("Aucun message", "No message", "Keine Nachricht", "Ningún mensaje", "Nessun messaggio", "没有消息", "Нет сообщений"),
     ("Arrêt", "Off", "Aus", "Parado", "Fermo", "停止", "Выкл."),
+    ("Fichiers de diagnostic", "Diagnostic files", "Diagnosedateien", "Archivos de diagnóstico", "File di diagnostica", "诊断文件", "Файлы диагностики"),
     ("Fermer TxPix ?", "Close TxPix?", "TxPix schließen?", "¿Cerrar TxPix?", "Chiudere TxPix?", "关闭 TxPix？", "Закрыть TxPix?"),
     ("Émission en cours : l'arrêter et fermer TxPix ?", "Transmitting: stop and close TxPix?", "Sendung läuft: abbrechen und TxPix schließen?", "Emisión en curso: ¿detenerla y cerrar TxPix?", "Trasmissione in corso: fermarla e chiudere TxPix?", "正在发射：停止并关闭 TxPix？", "Идёт передача: остановить и закрыть TxPix?"),
     ("Demander avant de fermer", "Ask before closing", "Vor dem Schließen fragen", "Preguntar antes de cerrar", "Chiedere prima di chiudere", "关闭前询问", "Спрашивать перед закрытием"),
