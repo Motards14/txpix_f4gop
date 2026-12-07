@@ -667,6 +667,8 @@ class KenwoodRig(RigBase):
     def ptt(self, on, rear=True):
         if getattr(self, "zz", False):                  # 0.46.20 : Thetis / PowerSDR
             self.write("ZZTX1;" if on else "ZZTX0;")
+        elif on and self.model == "TS-2000":            # 0.47.10 : vrai TS-2000 : « TX; » sans paramètre
+            self.write("TX;")
         elif on:
             self.write("TX1;" if rear else "TX0;")
         else:

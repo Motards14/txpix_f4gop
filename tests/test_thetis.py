@@ -64,7 +64,7 @@ class TestThetis(unittest.TestCase):
         self.assertFalse(r.zz)
         r.ptt(True)
         r.ptt(False)
-        self.assertEqual(ser.sent[-2:], ["TX1;", "RX;"])
+        self.assertEqual(ser.sent[-2:], ["TX;", "RX;"])       # 0.47.10 : TS-2000 : « TX; »
 
     def test_ts990_sans_essai(self):
         ser = FakeSerial(zz=False, ident="ID022;")

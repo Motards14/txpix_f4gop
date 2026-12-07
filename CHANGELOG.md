@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.10 — PTT par CAT du TS-2000
+- Vrai Kenwood TS-2000 : passage en émission par « TX; » (sans paramètre, comme dans son manuel)
+  au lieu de « TX1; » / « TX0; », que le TS-2000 ignorait (rapport de N9LV). Rien ne change pour
+  les TS-590 / 890 / 990, ni pour Thetis / PowerSDR / SmartSDR (ZZTX).
+
 ## Version 0.47.9 — tri des stations par fréquence
 - Bouton « A-Z / MHz » en haut de la liste des stations : en « MHz », les stations sur ma fréquence
   d'abord, puis les autres rangées par fréquence (demande de N9LV). Le choix est retenu.
