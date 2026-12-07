@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.7 — traductions
+- 14 phrases qui restaient en français dans les autres langues (test du serveur, envoi arrêté,
+  fréquence libre, Test CAT, Hamlib absent, effacer les messages…) ; « l'annonce » traduit dans
+  les messages d'attente et de départ de l'émission.
+
 ## Version 0.47.6 — PortAudio de secours
 - Windows : trois versions de PortAudio embarquées (A : MME + DirectSound + WASAPI ; B : MME + WASAPI ;
   C : MME seul). Après un plantage de la carte son au démarrage (pilotes FlexRadio DAX…), TxPix les

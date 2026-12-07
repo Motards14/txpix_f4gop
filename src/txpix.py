@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.6"
+VERSION = "0.47.7"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1137,7 +1137,7 @@ class App(ctk.CTk):
         self.radio_cfg = dict(cfg)
         self.conf["radio"] = self.radio_cfg
         self.save_conf()
-        self.log("Poste radio : " + radio.describe(self.radio_cfg))
+        self.log(tr("Poste radio") + " : " + radio.describe(self.radio_cfg))
         if radio.cat_signature(old) != radio.cat_signature(cfg):
             self._rig_close()
         self._update_pills()
@@ -4518,17 +4518,17 @@ class App(ctk.CTk):
                 calm_since = calm_since or now
                 if now - calm_since >= self.WAIT_CALM_S:
                     if said:
-                        self.ui(self.log, tr("Fréquence libre : départ de l'émission ({0}).").format(what))
+                        self.ui(self.log, tr("Fréquence libre : départ de l'émission ({0}).").format(tr(what)))
                     return True
             else:
                 calm_since = None
                 if why != said:
-                    self.ui(self.log, tr("Fréquence occupée ({0}) : émission en attente ({1}).").format(why, what))
+                    self.ui(self.log, tr("Fréquence occupée ({0}) : émission en attente ({1}).").format(why, tr(what)))
                     said = why
                 self.ui(self.set_status, tr("Fréquence occupée ({0}) : en attente {1} s…").format(
                     why, int(now - t0)))
             time.sleep(0.25)
-        self.ui(self.log, tr("Fréquence toujours occupée après 5 min : {0} annulé.").format(what))
+        self.ui(self.log, tr("Fréquence toujours occupée après 5 min : {0} annulé.").format(tr(what)))
         return False
 
     def _transmit(self, sig, what, wrap_wav=True, wait=True):
@@ -4594,7 +4594,7 @@ class App(ctk.CTk):
             if err:
                 self.ui(self.log, "ATTENTION : retour en réception impossible (%s) - vérifiez le poste !" % err)
             self._data_auto_off(rig, data_back)   # retour en LSB / USB (phonie)
-        self.ui(self.set_status, "Émission terminée (%s)." % what)
+        self.ui(self.set_status, tr("Émission terminée ({0}).").format(tr(what)))
         return True
 
     # ------------------------------------------------------------- « DATA auto » (0.30)

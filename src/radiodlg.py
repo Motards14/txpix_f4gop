@@ -504,7 +504,7 @@ class RadioDialog(tk.Toplevel):
                         r.close()
                 if not getattr(r, "reads_freq", True):
                     txt = tr("Port ouvert : commandes de départ et de sortie envoyées.") + f" ({r.port})"
-                    self.app.ui(self.app.log, "Test CAT : " + txt)
+                    self.app.ui(self.app.log, tr("Test CAT") + " : " + txt)
                     self.app.ui(self._show, self.bt_cat, True, txt)
                     return
                 txt = f"{r.model} : {audio.format_freq(f) + ' kHz' if f else '?'} {m or ''}"
@@ -512,7 +512,7 @@ class RadioDialog(tk.Toplevel):
                     txt += " (Thetis / PowerSDR : PTT ZZTX)"
                 if not f and getattr(r, "last_reply", ""):
                     txt += " — " + tr("réponse à la lecture de fréquence :") + f" {r.last_reply}"
-                self.app.ui(self.app.log, "Test CAT : " + txt)
+                self.app.ui(self.app.log, tr("Test CAT") + " : " + txt)
                 self.app.ui(self._show, self.bt_cat, bool(f), txt)
             except Exception as e:
                 self.app.ui(self.app.log_exc, "Test CAT", e)
