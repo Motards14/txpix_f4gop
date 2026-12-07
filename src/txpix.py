@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.10"
+VERSION = "0.47.11"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2784,6 +2784,18 @@ class App(ctk.CTk):
         ctk.CTkLabel(g, text="Annonce répétée", text_color=C_MUTED).grid(row=10, column=0, sticky="w", pady=6)
         ctk.CTkSegmentedButton(g, values=["1×", "2×", "3×"], variable=self.v_rep,
                                command=lambda v: self._update_preview()).grid(row=10, column=1, sticky="w", padx=12)
+        # 0.47.11 : ID en CW, écrit dans la cascade, ou les deux (demande de W0TTP)
+        ctk.CTkLabel(g, text="Bouton ID", text_color=C_MUTED).grid(row=11, column=0, sticky="w", pady=6)
+        _idv = ("cw", "wf", "both")
+        _idl = [tr("CW"), tr("Cascade"), tr("Les deux")]
+        self.v_idmode = tk.StringVar(value=_idl[_idv.index(self.conf.get("id_mode", "cw"))
+                                                 if self.conf.get("id_mode", "cw") in _idv else 0])
+
+        def _set_id(v):
+            self.conf["id_mode"] = _idv[_idl.index(v)] if v in _idl else "cw"
+            self.save_conf()
+        ctk.CTkSegmentedButton(g, values=_idl, variable=self.v_idmode, command=_set_id).grid(
+            row=11, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Qualité JPEG", text_color=C_MUTED).grid(row=6, column=0, sticky="w", pady=6)
         ctk.CTkOptionMenu(g, values=QUALITIES, variable=self.v_qual, width=80,
                           command=lambda v: self._update_preview()).grid(row=6, column=1, sticky="w", padx=12)
@@ -4247,7 +4259,40 @@ class App(ctk.CTk):
         m.add_command(label="Mettre cette image en ligne (Site web / Digi-Sites)", command=self.web_upload_shown)
         m.add_command(label="Ouvrir l'image", command=self.open_current)
         m.add_command(label="Copier l'image", command=lambda: self.copy_image(self.current))    # 0.47.8
+        m.add_separator()                         # 0.47.11 : demande de W0TTP
+        m.add_command(label=tr("Retirer de l'écran"), command=self.hide_rx)
+        m.add_command(label=tr("Supprimer l'image…"), command=self.delete_rx)
         m.tk_popup(ev.x_root, ev.y_root)
+
+    def hide_rx(self):
+        """0.47.11 : l'image reçue disparaît de l'écran (onglet RX, vignette, mode réduit) ; le fichier
+        reste dans le dossier des images reçues."""
+        self.current = None
+        self._set_pic(self.rx_pic, None, tr("Image retirée de l'écran"))
+        self._thumb_src = None
+        w, h = self.thumb_box
+        blank = Image.new("RGB", (max(1, int(w)), max(1, int(h))), self._pic_bg())
+        self._imgs["thumb"] = ctk.CTkImage(blank, blank, size=(int(w), int(h)))
+        self.thumb.configure(image=self._imgs["thumb"])
+        self.lb_from.configure(text="—")
+        self.rx_line.configure(text="")
+        if self.cmp is not None and self._cmp_side == "RX":
+            self._cmp_paint()
+
+    def delete_rx(self):
+        """0.47.11 : supprime le fichier de l'image affichée (après confirmation) et la retire de l'écran."""
+        p = self.current
+        if not p or not os.path.exists(p):
+            return
+        if not messagebox.askyesno("TxPix", tr("Supprimer {0} ?").format(os.path.basename(p)), parent=self):
+            return
+        self.hide_rx()
+        try:
+            os.remove(p)
+            self.log(tr("Image supprimée : {0}").format(os.path.basename(p)))
+        except OSError as e:
+            self.log(tr("Impossible de supprimer {0} : {1}").format(os.path.basename(p), e))
+        self._fill_grid(self.grid_rx)
 
     def web_upload_shown(self):
         """Clic droit sur l'image RX : mise en ligne de cette image (si elle a été manquée)."""
@@ -4790,14 +4835,60 @@ class App(ctk.CTk):
                 out.append(np.zeros(n))
         return np.concatenate(out).astype(np.float32)
 
+    def wf_id_signal(self, text, width_hz=1000.0, row_s=0.15, rows=18):
+        """0.47.11 : ID dans la cascade (« ID vidéo » de fldigi) : le texte écrit en lettres, une ligne
+        de points à la fois (bas du texte d'abord : la cascade descend), 1000 Hz de large autour de la
+        fréquence audio de TxPix, environ 2 s."""
+        from qsl import _font
+        fc, lvl = float(self.v_fc.get()), float(self.v_lvl.get())
+        f = _font(rows, True)
+        tw = int(ImageDraw.Draw(Image.new("L", (1, 1))).textlength(text, font=f)) + 4
+        im = Image.new("L", (tw, rows + 8), 0)
+        ImageDraw.Draw(im).text((2, 0), text, fill=255, font=f)
+        a = np.array(im) > 100
+        if not a.any():
+            return np.zeros(0, np.float32)
+        ys, xs = np.where(a.any(1))[0], np.where(a.any(0))[0]
+        a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        h, w = a.shape
+        width_hz = min(width_hz, max(300.0, 2.0 * (min(fc, 3000.0 - fc) - 50.0)))   # reste dans 50-2950 Hz
+        freqs = fc - width_hz / 2 + np.arange(w) * (width_hz / max(1, w - 1))
+        n = int(row_s * FS_CARD)
+        t = np.arange(n) / FS_CARD
+        r = int(0.01 * FS_CARD)
+        env = np.ones(n)
+        ramp = 0.5 - 0.5 * np.cos(np.pi * np.arange(r) / r)
+        env[:r] *= ramp
+        env[-r:] *= ramp[::-1]
+        ph = np.random.default_rng(len(text)).uniform(0, 2 * np.pi, w)
+        out = []
+        for row in a[::-1]:
+            s = np.zeros(n)
+            for j in np.where(row)[0]:
+                s += np.sin(2 * np.pi * freqs[j] * t + ph[j])
+            out.append(s * env)
+        x = np.concatenate(out)
+        x *= 0.9 * lvl / (np.max(np.abs(x)) + 1e-9)
+        return x.astype(np.float32)
+
     def send_cwid(self):
-        """ID : l'indicatif en CW (20 mots/min) sur la fréquence audio du signal."""
+        """ID : l'indicatif en CW (20 mots/min) sur la fréquence audio du signal, ou écrit dans la
+        cascade (0.47.11, Réglages « ID »), ou les deux."""
         if self.tx_busy:
             return
         if not self.callsign():
             messagebox.showerror("TxPix", "Indiquez votre indicatif (Réglages).")
             return
-        self._start_tx(self._transmit, self.cw_signal("DE " + self.callsign()), "ID CW", False, True)
+        mode = self.conf.get("id_mode", "cw")
+        parts = []
+        if mode in ("wf", "both"):
+            parts.append(self.wf_id_signal(self.callsign()))
+        if mode in ("cw", "both") or not parts:
+            if parts:
+                parts.append(np.zeros(int(0.3 * FS_CARD), np.float32))
+            parts.append(self.cw_signal("DE " + self.callsign()))
+        what = {"wf": "ID cascade", "both": "ID cascade + CW"}.get(mode, "ID CW")
+        self._start_tx(self._transmit, np.concatenate(parts).astype(np.float32), what, False, True)
 
     # ------------------------------------------------------------------ texte
     def _cq_text(self):

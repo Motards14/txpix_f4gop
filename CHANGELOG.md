@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.11 — retirer une image, ID dans la cascade
+- Clic droit sur l'image RX : « Retirer de l'écran » (l'image disparaît de l'onglet RX, de la
+  vignette et du mode réduit, le fichier reste) et « Supprimer l'image… » (demande de W0TTP).
+- Réglages → Station → « Bouton ID : CW / Cascade / Les deux » : avec « Cascade », le bouton ID
+  écrit l'indicatif en lettres dans la cascade (environ 2 s, 1000 Hz de large), comme l'ID vidéo
+  de fldigi (demande de W0TTP).
+
 ## Version 0.47.10 — PTT par CAT du TS-2000
 - Vrai Kenwood TS-2000 : passage en émission par « TX; » (sans paramètre, comme dans son manuel)
   au lieu de « TX1; » / « TX0; », que le TS-2000 ignorait (rapport de N9LV). Rien ne change pour
