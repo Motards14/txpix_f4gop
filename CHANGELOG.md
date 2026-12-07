@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.4 — toujours le PortAudio de TxPix
+- Windows : sounddevice prenait d'abord un « portaudio.dll » trouvé dans le PATH (laissé par un autre
+  programme radio) au lieu de celui de TxPix ; TxPix utilise maintenant toujours le sien.
+  TxPix_demarrage.txt indique le PortAudio chargé et l'autre trouvé, s'il y en a un (W0TTP, DAX).
+- Plus de rafales d'erreurs « 'str' object has no attribute 'master' » : molette de la souris
+  au-dessus d'une liste déroulante (défaut de customtkinter, contourné).
+
 ## Version 0.47.3 — démarrage avec FlexRadio DAX
 - Windows : TxPix est fabriqué avec son propre PortAudio 19.7, sans la méthode WDM-KS (accès direct
   aux pilotes du noyau) ni ASIO. Avec SmartSDR DAX ouvert, WDM-KS faisait planter TxPix au démarrage

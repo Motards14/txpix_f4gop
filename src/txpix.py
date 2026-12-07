@@ -36,6 +36,23 @@ for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXP
     os.environ.setdefault(_v, "1")
 import customtkinter as ctk
 diag.step("interface (customtkinter) chargée")
+try:                              # 0.47.4 : molette au-dessus d'une liste déroulante (widget Tcl sans objet
+    from customtkinter.windows.widgets import ctk_scrollable_frame as _csf     # Python) : erreur en rafale
+    _csf_check = _csf.CTkScrollableFrame._check_if_valid_scroll
+
+    def _csf_safe(self, widget):
+        if isinstance(widget, str):
+            try:
+                widget = self.nametowidget(widget)
+            except Exception:
+                return False
+        try:
+            return _csf_check(self, widget)
+        except AttributeError:
+            return False
+    _csf.CTkScrollableFrame._check_if_valid_scroll = _csf_safe
+except Exception:
+    pass
 import numpy as np
 import dsp                 # 0.34 : filtres en numpy seul (scipy retiré : ouverture plus rapide)
 
@@ -76,15 +93,30 @@ if diag.audio_crashed:       # 0.47.3 : un pilote audio a fait planter le lancem
     sd = None
     diag.step("carte son : chargement sauté (plantage au lancement précédent)")
 else:
+    import ctypes.util as _cu
+    _fl = _cu.find_library
+    if sys.platform.startswith("win") and getattr(sys, "frozen", False):
+        # 0.47.4 : sounddevice prend d'abord un « portaudio.dll » trouvé dans le PATH de Windows
+        # (laissé là par un autre programme radio) au lieu du PortAudio de TxPix : on l'en empêche.
+        try:
+            _other = _fl("portaudio")
+        except Exception:
+            _other = None
+        if _other:
+            diag.step("autre PortAudio dans le PATH, ignoré : %s" % _other)
+        _cu.find_library = lambda name: None if "portaudio" in str(name).lower() else _fl(name)
     diag.step("ouverture de la carte son (PortAudio : liste des pilotes audio)…")
     try:
         import sounddevice as sd
     except Exception:            # PortAudio absent
         sd = None
-    diag.step("carte son : %s" % ("PortAudio prêt" if sd is not None else "PortAudio absent"))
+    finally:
+        _cu.find_library = _fl
+    diag.step("carte son : %s" % ("PortAudio prêt (%s)" % getattr(sd, "_libname", "?") if sd is not None
+                                  else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.3"
+VERSION = "0.47.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
