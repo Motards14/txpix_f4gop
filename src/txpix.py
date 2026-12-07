@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.7"
+VERSION = "0.47.8"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -927,6 +927,8 @@ class App(ctk.CTk):
         self.report_callback_exception = self._tk_error      # 0.47.2 : erreurs aussi dans TxPix_plantage.txt
         self.bind("<Control-v>", lambda e: self._ctrl_v(e))   # 0.47.5
         self.bind("<Control-V>", lambda e: self._ctrl_v(e))
+        self.bind("<Control-c>", lambda e: self._ctrl_c(e))   # 0.47.8 : copier l'image RX / TX
+        self.bind("<Control-C>", lambda e: self._ctrl_c(e))
         self.title("TxPix F4GOP  v%s" % VERSION)
         self._set_icon()
         diag.step("dossier de travail")
@@ -2009,6 +2011,8 @@ class App(ctk.CTk):
         m.add_command(label="Ajouter cette image à mon image TX", command=lambda: self.deco.set_pip(path, add=True))
         m.add_separator()
         m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, RX_DIR))
+        m.add_command(label="Afficher dans l'onglet RX", command=lambda: self._show_in_rx(path))     # 0.47.8
+        m.add_command(label="Copier l'image", command=lambda: self.copy_image(path))
         self._grid_menu_delete(m, path, RX_DIR)
         m.tk_popup(ev.x_root, ev.y_root)
 
@@ -2017,6 +2021,7 @@ class App(ctk.CTk):
         m.add_command(label="Renvoyer cette image en TX", command=lambda: self.resend_image(path))
         m.add_separator()
         m.add_command(label="Afficher", command=lambda: self._open_from_grid(path, folder))
+        m.add_command(label="Copier l'image", command=lambda: self.copy_image(path))           # 0.47.8
         self._grid_menu_delete(m, path, folder)
         m.tk_popup(ev.x_root, ev.y_root)
 
@@ -2067,11 +2072,46 @@ class App(ctk.CTk):
         self.log(tr("Image à renvoyer : {0}").format(os.path.basename(path)))
 
     def _open_from_grid(self, path, folder):
-        if folder == RX_DIR:
-            self._show_file(path)
-            self.tabs.set("RX")
-        else:
-            self._open_path(path)
+        """0.47.8 : un clic ouvre l'image dans une fenêtre, pour les RX comme pour les TX (F4GOP)."""
+        self._open_path(path)
+
+    def _show_in_rx(self, path):
+        self._show_file(path)
+        self.tabs.set("RX")
+
+    # ------------------------------------------------- 0.47.8 : copier une image (presse-papiers)
+    def copy_image(self, src):
+        """src : chemin ou image PIL -> presse-papiers de Windows (à coller dans un autre programme)."""
+        try:
+            img = src
+            if isinstance(src, str):
+                with Image.open(src) as f:
+                    img = f.convert("RGB")
+            imgfmt.copy_to_clipboard(img)
+            self.set_status(tr("Image copiée : collez-la où vous voulez (Ctrl+V)."))
+        except Exception as e:
+            messagebox.showerror("TxPix", tr("Copie impossible : {0}").format(e), parent=self)
+
+    def copy_tx_image(self):
+        try:
+            img = self._prepare()[2]
+        except Exception as e:
+            messagebox.showerror("TxPix", str(e), parent=self)
+            return
+        self.copy_image(img.convert("RGB"))
+
+    def _ctrl_c(self, ev):
+        w = self.focus_get()
+        if isinstance(w, (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox, ttk.Treeview)):
+            return None
+        side = self._cmp_side if self.conf.get("compact") and self.cmp is not None else self.tabs.get()
+        if side == "TX" and self.src_img is not None:
+            self.copy_tx_image()
+            return "break"
+        if side == "RX" and self.current and os.path.exists(self.current):
+            self.copy_image(self.current)
+            return "break"
+        return None
 
     @staticmethod
     def _list_images(folder):
@@ -4172,6 +4212,7 @@ class App(ctk.CTk):
         m = tk.Menu(self, tearoff=0)
         m.add_command(label="Mettre cette image en ligne (Site web / Digi-Sites)", command=self.web_upload_shown)
         m.add_command(label="Ouvrir l'image", command=self.open_current)
+        m.add_command(label="Copier l'image", command=lambda: self.copy_image(self.current))    # 0.47.8
         m.tk_popup(ev.x_root, ev.y_root)
 
     def web_upload_shown(self):
@@ -6442,6 +6483,7 @@ class App(ctk.CTk):
         m.add_command(label=tr("Coller l'image (Ctrl+V)"), command=self.paste_image, state=st)
         m.add_command(label=tr("Ouvrir une image…"), command=self.choose_image, state=st)
         if self.src_img is not None:
+            m.add_command(label=tr("Copier l'image TX"), command=self.copy_tx_image)           # 0.47.8
             m.add_separator()
             m.add_command(label=tr("Retoucher (mode complet)"),
                           command=lambda: (self.set_compact(False), self.tabs.set("TX")))

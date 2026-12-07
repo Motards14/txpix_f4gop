@@ -321,3 +321,46 @@ def gif_shrink(data: bytes, max_bytes: int):
                 break
             scale = max(0.25, scale * 0.88)
     return last
+
+
+def copy_to_clipboard(img):
+    """0.47.8 : image PIL -> presse-papiers de Windows (format DIB, collable partout)."""
+    import io
+    import sys
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("copie d'image : Windows seulement")
+    import ctypes
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "BMP")
+    data = out.getvalue()[14:]                 # sans l'en-tête de fichier BMP
+    k, u = ctypes.windll.kernel32, ctypes.windll.user32
+    k.GlobalAlloc.restype = ctypes.c_void_p
+    k.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = [ctypes.c_void_p]
+    k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    k.GlobalFree.argtypes = [ctypes.c_void_p]
+    u.OpenClipboard.argtypes = [ctypes.c_void_p]
+    u.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    u.SetClipboardData.restype = ctypes.c_void_p
+    h = k.GlobalAlloc(0x0002, len(data))       # GMEM_MOVEABLE
+    if not h:
+        raise RuntimeError("mémoire insuffisante")
+    p = k.GlobalLock(h)
+    ctypes.memmove(p, data, len(data))
+    k.GlobalUnlock(h)
+    for _ in range(10):                        # presse-papiers parfois occupé un instant
+        if u.OpenClipboard(None):
+            break
+        import time
+        time.sleep(0.05)
+    else:
+        k.GlobalFree(h)
+        raise RuntimeError("presse-papiers occupé")
+    try:
+        u.EmptyClipboard()
+        if not u.SetClipboardData(8, h):       # CF_DIB
+            k.GlobalFree(h)
+            raise RuntimeError("SetClipboardData")
+    finally:
+        u.CloseClipboard()

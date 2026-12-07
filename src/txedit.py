@@ -409,6 +409,8 @@ class TxEditor:
         # 1.67 : image copiée dans le navigateur (clic droit → « Copier l'image »), demande de G0GOO
         m.add_command(label=tr("Coller l'image (Ctrl+V)"), command=a.paste_image,
                       state="disabled" if a.tx_busy else "normal")
+        if a.src_img is not None:                 # 0.47.8 : copier l'image TX (demande de M7WUV)
+            m.add_command(label=tr("Copier l'image TX (Ctrl+C)"), command=a.copy_tx_image)
         if a.src_img is None:
             m.add_command(label=tr("Ouvrir une image…"), command=a.open_image)
         else:

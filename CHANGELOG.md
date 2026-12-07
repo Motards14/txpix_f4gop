@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.8 — copier les images
+- Copier une image dans le presse-papiers de Windows (Ctrl+C ou clic droit) : image TX telle qu'elle
+  partira, image RX, images des 30 dernières RX / TX (demande de M7WUV).
+- 30 dernières RX : un clic ouvre l'image dans une fenêtre, comme pour les TX ; « Afficher dans
+  l'onglet RX » reste dans le clic droit.
+
 ## Version 0.47.7 — traductions
 - 14 phrases qui restaient en français dans les autres langues (test du serveur, envoi arrêté,
   fréquence libre, Test CAT, Hamlib absent, effacer les messages…) ; « l'annonce » traduit dans
