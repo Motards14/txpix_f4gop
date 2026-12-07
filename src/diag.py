@@ -22,6 +22,8 @@ _journal = None
 _lock = threading.Lock()
 _t0 = time.time()
 JOURNAL_MAX = 1_000_000
+AUDIO_STEP = "ouverture de la carte son (PortAudio"
+audio_crashed = False       # 0.47.3 : le démarrage précédent s'est arrêté au chargement de PortAudio
 
 
 def _docs():
@@ -38,10 +40,16 @@ def path(name):
 
 def start():
     """Tout au début du programme : fichier de démarrage et enregistreur de plantage."""
-    global DIR, _start, _crash
+    global DIR, _start, _crash, audio_crashed
     try:
         DIR = _docs()
         os.makedirs(DIR, exist_ok=True)
+        try:                                       # 0.47.3 : dernière étape du lancement précédent
+            with open(path("demarrage"), encoding="utf-8") as f:
+                last = [ln for ln in f.read().splitlines() if ln.strip()][-1]
+            audio_crashed = AUDIO_STEP in last
+        except Exception:
+            audio_crashed = False
         _start = open(path("demarrage"), "w", encoding="utf-8", buffering=1)
         _start.write("TxPix F4GOP : démarrage du %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
         _start.write("Windows / système : %s ; Python %s ; programme : %s\n" % (

@@ -72,18 +72,25 @@ import txedit
 import bubbles
 import audio
 
-diag.step("ouverture de la carte son (PortAudio : liste des pilotes audio)…")
-try:
-    import sounddevice as sd
-except Exception:            # PortAudio absent
+if diag.audio_crashed:       # 0.47.3 : un pilote audio a fait planter le lancement précédent
     sd = None
-diag.step("carte son : %s" % ("PortAudio prêt" if sd is not None else "PortAudio absent"))
+    diag.step("carte son : chargement sauté (plantage au lancement précédent)")
+else:
+    diag.step("ouverture de la carte son (PortAudio : liste des pilotes audio)…")
+    try:
+        import sounddevice as sd
+    except Exception:            # PortAudio absent
+        sd = None
+    diag.step("carte son : %s" % ("PortAudio prêt" if sd is not None else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.2"
+VERSION = "0.47.3"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
+AUDIO_CRASH_MSG = ("Un pilote audio a fait planter TxPix au lancement précédent : TxPix démarre cette fois "
+                   "sans carte son. Fermez le programme audio en cause (par exemple FlexRadio DAX), puis "
+                   "relancez TxPix. Le fichier TxPix_demarrage.txt (dossier Documents) le montre.")
 CMP_GEOM, CMP_MIN = "683x728", (640, 640)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
 LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
 THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
@@ -1017,6 +1024,9 @@ class App(ctk.CTk):
             self.save_conf()
         if not self.conf.get("callsign"):
             self.log("Indiquez votre indicatif (Réglages).")
+        if diag.audio_crashed:                    # 0.47.3
+            self.log(AUDIO_CRASH_MSG)
+            self.after(1500, lambda: messagebox.showwarning("TxPix", tr(AUDIO_CRASH_MSG), parent=self))
         if self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
             self.after(800, self.toggle_rx)
 

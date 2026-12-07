@@ -62,6 +62,23 @@ jobs:
           fi
           tail -5 tests.log
 
+      - name: PortAudio sans WDM-KS (0.47.3 : plantage au démarrage avec FlexRadio DAX)
+        if: steps.ver.outputs.exists == 'no'
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
+          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build pa_build --config Release
+          if ($LASTEXITCODE) { exit 1 }
+          $dll = Get-ChildItem pa_build -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
+          $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
+          Copy-Item $dll.FullName $dst -Force
+          echo "PortAudio remplacé : $($dll.FullName) -> $dst"
+          $h = python -c "import sounddevice as sd; print(sd.get_portaudio_version()[1]); print('|'.join(h['name'] for h in sd.query_hostapis()))"
+          echo $h
+          if ("$h" -match "WDM-KS") { echo "::error::WDM-KS encore présent"; exit 1 }
+
       - name: Fabrication du programme
         if: steps.ver.outputs.exists == 'no'
         working-directory: src
@@ -178,6 +195,23 @@ jobs:
             Copy-Item "$($d.FullName)\*.dll" ucrt\
             echo "CRT universelle : $((Get-ChildItem ucrt).Count) fichiers depuis $($d.FullName)"
           } else { echo "::warning::CRT universelle introuvable dans le SDK : non embarquée" }
+
+      - name: PortAudio sans WDM-KS (0.47.3 : plantage au démarrage avec FlexRadio DAX)
+        if: steps.w7.outputs.todo == 'yes'
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
+          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build pa_build --config Release
+          if ($LASTEXITCODE) { exit 1 }
+          $dll = Get-ChildItem pa_build -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
+          $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
+          Copy-Item $dll.FullName $dst -Force
+          echo "PortAudio remplacé : $($dll.FullName) -> $dst"
+          $h = python -c "import sounddevice as sd; print(sd.get_portaudio_version()[1]); print('|'.join(h['name'] for h in sd.query_hostapis()))"
+          echo $h
+          if ("$h" -match "WDM-KS") { echo "::error::WDM-KS encore présent"; exit 1 }
 
       - name: Fabrication du programme Windows 7
         if: steps.w7.outputs.todo == 'yes'

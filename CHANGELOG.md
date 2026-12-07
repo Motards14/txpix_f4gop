@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.3 — démarrage avec FlexRadio DAX
+- Windows : TxPix est fabriqué avec son propre PortAudio 19.7, sans la méthode WDM-KS (accès direct
+  aux pilotes du noyau) ni ASIO. Avec SmartSDR DAX ouvert, WDM-KS faisait planter TxPix au démarrage
+  (rapport de W0TTP). Les cartes son MME / WASAPI / DirectSound et leurs noms ne changent pas.
+- Garde-fou : si le lancement précédent s'est arrêté au chargement de la carte son, TxPix démarre
+  sans carte son et l'explique ; le lancement suivant réessaie normalement.
+
 ## Version 0.47.2 — fichiers de diagnostic
 - Trois fichiers dans le dossier Documents, pour trouver la cause d'un blocage ou d'un plantage :
   TxPix_demarrage.txt (chaque étape du démarrage ; la dernière ligne dit où TxPix s'est arrêté),
