@@ -116,7 +116,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.4"
+VERSION = "0.47.5"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -914,6 +914,8 @@ class App(ctk.CTk):
         diag.step("création de la fenêtre")
         super().__init__(fg_color=C_BG)
         self.report_callback_exception = self._tk_error      # 0.47.2 : erreurs aussi dans TxPix_plantage.txt
+        self.bind("<Control-v>", lambda e: self._ctrl_v(e))   # 0.47.5
+        self.bind("<Control-V>", lambda e: self._ctrl_v(e))
         self.title("TxPix F4GOP  v%s" % VERSION)
         self._set_icon()
         diag.step("dossier de travail")
@@ -4981,15 +4983,21 @@ class App(ctk.CTk):
                              else "%d/%m %H:%M", time.localtime(t))
         if e.get("kind") == "trad":
             self.msgbox.insert("end", "   ↳ %s\n" % e.get("text", ""), "trad")
+            self._cmp_msg_set(getattr(self, "_cmp_head", ""), e.get("text", ""))   # 0.47.5 : traduction
             return
         snr = e.get("snr")
-        self._cmp_msg = "%s %s : %s" % (when[-8:-3] if len(when) >= 8 else when, e.get("call", ""), e.get("text", ""))
-        if len(self._cmp_msg) > 125:              # 0.47.1 : 3 lignes au plus, la suite dans Messages
+        self._cmp_head = "%s %s : " % (when[-8:-3] if len(when) >= 8 else when, e.get("call", ""))
+        self._cmp_msg_set(self._cmp_head, e.get("text", ""))
+        self.msgbox.insert("end", ("→ " if e.get("mine") else "← ") + "%s  %-9s %s%s\n" % (
+            when, e.get("call", ""), e.get("text", ""), ("   (S/N %+.0f dB)" % snr) if snr is not None else ""))
+
+    def _cmp_msg_set(self, head, text):
+        """Dernier message du mode réduit (3 lignes au plus, la suite dans Messages)."""
+        self._cmp_msg = head + text
+        if len(self._cmp_msg) > 125:
             self._cmp_msg = self._cmp_msg[:122].rstrip() + "…"
         if getattr(self, "cmp_msg", None) is not None:
             self.cmp_msg.configure(text=self._cmp_msg)
-        self.msgbox.insert("end", ("→ " if e.get("mine") else "← ") + "%s  %-9s %s%s\n" % (
-            when, e.get("call", ""), e.get("text", ""), ("   (S/N %+.0f dB)" % snr) if snr is not None else ""))
 
     def _msg_store(self, e):
         h = self.conf.setdefault("msg_hist", [])
@@ -6331,6 +6339,7 @@ class App(ctk.CTk):
         self.cmp_pic = imageview.ImageView(c, placeholder=tr("En attente d'une image…"), width=300, height=180,
                                            bg=self._pic_bg())
         self.cmp_pic.pack(fill="both", expand=True, padx=8, pady=(4, 8))
+        self.cmp_pic.menu_cb = self._cmp_menu                              # 0.47.5 : clic droit
         self.cmp_pic.bind("<ButtonPress-1>", lambda e: setattr(self, "_cmp_p0", (e.x, e.y)), add="+")
         self.cmp_pic.bind("<ButtonRelease-1>", self._cmp_pic_click, add="+")
         self.cmp_pic.bind("<Double-Button-1>", lambda e: self._cmp_side == "RX" and self.current and
@@ -6409,6 +6418,35 @@ class App(ctk.CTk):
         if self.cmp_seg.get() != self._cmp_side:
             self.cmp_seg.set(self._cmp_side)
         self._cmp_paint()
+
+    def _cmp_menu(self, ev):
+        """0.47.5 : clic droit sur l'image du mode réduit (comme en mode complet)."""
+        if self._cmp_side == "RX":
+            return self._rx_menu(ev)
+        m = tk.Menu(self, tearoff=0)
+        st = "disabled" if self.tx_busy else "normal"
+        m.add_command(label=tr("Coller l'image (Ctrl+V)"), command=self.paste_image, state=st)
+        m.add_command(label=tr("Ouvrir une image…"), command=self.choose_image, state=st)
+        if self.src_img is not None:
+            m.add_separator()
+            m.add_command(label=tr("Retoucher (mode complet)"),
+                          command=lambda: (self.set_compact(False), self.tabs.set("TX")))
+        m.tk_popup(ev.x_root, ev.y_root)
+
+    def _ctrl_v(self, ev):
+        """0.47.5 : Ctrl+V colle une image copiée (sauf dans une zone de texte)."""
+        w = self.focus_get()
+        if isinstance(w, (tk.Entry, tk.Text, ttk.Entry, ttk.Combobox)):
+            return None
+        try:
+            from PIL import ImageGrab
+            data = ImageGrab.grabclipboard()
+        except Exception:
+            data = None
+        if data is None:
+            return None
+        self.paste_image()
+        return "break"
 
     def _cmp_pic_click(self, e):
         """Mode réduit : clic sur l'image TX -> choix de l'image (double-clic en RX : ouverture)."""

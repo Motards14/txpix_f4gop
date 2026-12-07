@@ -542,6 +542,7 @@ ROWS = [
      "Un driver audio ha fatto bloccare TxPix all'ultimo avvio: questa volta TxPix parte senza scheda audio. Chiudete il programma audio responsabile (per esempio FlexRadio DAX), poi riavviate TxPix. Il file TxPix_demarrage.txt (cartella Documenti) lo mostra.",
      "上次启动时某个音频驱动导致 TxPix 崩溃：这次 TxPix 将在没有声卡的情况下启动。请关闭相关音频程序（例如 FlexRadio DAX），然后重新启动 TxPix。文档文件夹中的 TxPix_demarrage.txt 文件记录了此情况。",
      "Аудиодрайвер вызвал сбой TxPix при прошлом запуске: на этот раз TxPix запускается без звуковой карты. Закройте вызвавшую сбой аудиопрограмму (например, FlexRadio DAX) и перезапустите TxPix. Это видно в файле TxPix_demarrage.txt (папка «Документы»)."),
+    ("Retoucher (mode complet)", "Edit (full mode)", "Bearbeiten (Vollansicht)", "Retocar (modo completo)", "Ritocca (modalità completa)", "编辑（完整模式）", "Редактировать (полный режим)"),
     ("Fermer TxPix ?", "Close TxPix?", "TxPix schließen?", "¿Cerrar TxPix?", "Chiudere TxPix?", "关闭 TxPix？", "Закрыть TxPix?"),
     ("Émission en cours : l'arrêter et fermer TxPix ?", "Transmitting: stop and close TxPix?", "Sendung läuft: abbrechen und TxPix schließen?", "Emisión en curso: ¿detenerla y cerrar TxPix?", "Trasmissione in corso: fermarla e chiudere TxPix?", "正在发射：停止并关闭 TxPix？", "Идёт передача: остановить и закрыть TxPix?"),
     ("Demander avant de fermer", "Ask before closing", "Vor dem Schließen fragen", "Preguntar antes de cerrar", "Chiedere prima di chiudere", "关闭前询问", "Спрашивать перед закрытием"),

@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.5 — mode réduit : traduction et coller
+- Mode réduit : le dernier message s'affiche traduit dès que la traduction arrive.
+- Mode réduit : clic droit sur l'image (TX : coller, ouvrir, retoucher ; RX : mettre en ligne, ouvrir).
+- Ctrl+V colle une image copiée, dans les deux modes (pas dans les zones de texte).
+
 ## Version 0.47.4 — toujours le PortAudio de TxPix
 - Windows : sounddevice prenait d'abord un « portaudio.dll » trouvé dans le PATH (laissé par un autre
   programme radio) au lieu de celui de TxPix ; TxPix utilise maintenant toujours le sien.
