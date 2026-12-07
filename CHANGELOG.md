@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.9 — tri des stations par fréquence
+- Bouton « A-Z / MHz » en haut de la liste des stations : en « MHz », les stations sur ma fréquence
+  d'abord, puis les autres rangées par fréquence (demande de N9LV). Le choix est retenu.
+
 ## Version 0.47.8 — copier les images
 - Copier une image dans le presse-papiers de Windows (Ctrl+C ou clic droit) : image TX telle qu'elle
   partira, image RX, images des 30 dernières RX / TX (demande de M7WUV).

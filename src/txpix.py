@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.8"
+VERSION = "0.47.9"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1669,8 +1669,16 @@ class App(ctk.CTk):
         bold = ctk.CTkFont(size=11, weight="bold")
         sp = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
         self.plists.add(sp, minsize=80, stretch="always", width=190)
-        self.lb_st = ctk.CTkLabel(sp, text="Stations (0)", font=bold, text_color=C_TEXT, anchor="w", height=18)
-        self.lb_st.pack(fill="x", padx=3)
+        sh = ctk.CTkFrame(sp, fg_color="transparent")
+        sh.pack(fill="x")
+        # 0.47.9 : tri de la liste par nom ou par fréquence (demande de N9LV)
+        self.bt_stsort = ctk.CTkButton(sh, text="", width=46, height=18, corner_radius=6, fg_color=C_CARD2,
+                                       text_color=C_TEXT, hover_color=C_BORDER, font=ctk.CTkFont(size=10),
+                                       command=self._toggle_st_sort)
+        self.bt_stsort.pack(side="right", padx=(2, 3))
+        self._st_sort_label()
+        self.lb_st = ctk.CTkLabel(sh, text="Stations (0)", font=bold, text_color=C_TEXT, anchor="w", height=18)
+        self.lb_st.pack(side="left", fill="x", expand=True, padx=3)
         self.st_list = ctk.CTkScrollableFrame(sp, fg_color=C_CARD2, corner_radius=6, height=120, width=80)
         self.st_list.pack(fill="both", expand=True)
         op = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
@@ -2139,6 +2147,16 @@ class App(ctk.CTk):
         self.stations[call] = st
         self._fill_stations()
 
+    def _st_sort_label(self):
+        self.bt_stsort.configure(text="MHz" if self.conf.get("st_sort") == "freq" else "A-Z")
+
+    def _toggle_st_sort(self):
+        self.conf["st_sort"] = "alpha" if self.conf.get("st_sort") == "freq" else "freq"
+        self._st_sort_label()
+        self.save_conf()
+        self._st_sig = None
+        self._fill_stations()
+
     @staticmethod
     def _mhz(f):
         return "%.3f" % (f / 1e6) if f else "—"
@@ -2156,7 +2174,23 @@ class App(ctk.CTk):
         heard = {hframe.file_call(c): (c, st) for c, st in self.stations.items()}
         me_call = (self.callsign() or "").upper()
         me = hframe.file_call(me_call) if me_call and self.net is not None and self.net.connected else ""
-        keys = ([me] if me else []) + sorted((set(on) | set(heard)) - {me, ""})
+        others = sorted((set(on) | set(heard)) - {me, ""})
+        if self.conf.get("st_sort") == "freq":    # 0.47.9 : ma fréquence d'abord, puis par fréquence
+            mine = getattr(self, "rig_freq", None) or self._dial_hz()
+
+            def khz(k):
+                f = on[k].get("freq") if k in on else heard[k][1].get("hz")
+                if not f and k not in on:
+                    try:
+                        f = float(str(heard[k][1].get("dial") or "").replace(",", ".")) * 1e6
+                    except ValueError:
+                        f = None
+                return round(f / 1000) if f else None
+
+            me_k = round(mine / 1000) if mine else None
+            others.sort(key=lambda k: (0 if me_k is not None and khz(k) == me_k else 1,
+                                       khz(k) if khz(k) is not None else 10 ** 9, k))
+        keys = ([me] if me else []) + others
         names = {}
         for k in keys:
             names[k] = me_call if k == me else (on[k]["call"] if k in on else heard[k][0])
