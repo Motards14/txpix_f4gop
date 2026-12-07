@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
-          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON
+          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           if ($LASTEXITCODE) { exit 1 }
           cmake --build pa_build --config Release
           if ($LASTEXITCODE) { exit 1 }
@@ -201,7 +201,7 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
-          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON
+          cmake -S pa_src -B pa_build -A x64 -DPA_USE_WDMKS=OFF -DPA_USE_ASIO=OFF -DPA_BUILD_STATIC=OFF -DPA_BUILD_SHARED=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           if ($LASTEXITCODE) { exit 1 }
           cmake --build pa_build --config Release
           if ($LASTEXITCODE) { exit 1 }
