@@ -62,7 +62,7 @@ jobs:
           fi
           tail -5 tests.log
 
-      - name: PortAudio sans WDM-KS (0.47.3 : plantage au démarrage avec FlexRadio DAX)
+      - name: "PortAudio sans WDM-KS (0.47.3, plantage au démarrage avec FlexRadio DAX)"
         if: steps.ver.outputs.exists == 'no'
         shell: pwsh
         run: |
@@ -196,7 +196,7 @@ jobs:
             echo "CRT universelle : $((Get-ChildItem ucrt).Count) fichiers depuis $($d.FullName)"
           } else { echo "::warning::CRT universelle introuvable dans le SDK : non embarquée" }
 
-      - name: PortAudio sans WDM-KS (0.47.3 : plantage au démarrage avec FlexRadio DAX)
+      - name: "PortAudio sans WDM-KS (0.47.3, plantage au démarrage avec FlexRadio DAX)"
         if: steps.w7.outputs.todo == 'yes'
         shell: pwsh
         run: |
