@@ -7,6 +7,10 @@ part sur l'air. Réception : la trame est décodée, l'image téléchargée, vé
 
 Interface : CustomTkinter (thème sombre ou clair), fenêtres TX et RX côte à côte.
 """
+import sys as _sys
+if len(_sys.argv) > 2 and _sys.argv[1] == "--pa-probe":   # 0.47.6 : essai d'un PortAudio (processus à part)
+    import pavariant as _pv
+    _pv.probe_main(_sys.argv[2])
 import time as _time
 _T0 = _time.time()                # 0.34 : temps d'ouverture affiché dans le Journal
 import diag                       # 0.47.2 : TxPix_demarrage / _plantage / _journal.txt dans Documents
@@ -89,13 +93,19 @@ import txedit
 import bubbles
 import audio
 
+import pavariant
+_WINF = sys.platform.startswith("win") and getattr(sys, "frozen", False)
+_pa = pavariant.read_choice() if _WINF else "A"
 if diag.audio_crashed:       # 0.47.3 : un pilote audio a fait planter le lancement précédent
+    # 0.47.6 : on cherche une version de PortAudio qui supporte les pilotes de ce PC
+    _pa = pavariant.search(diag.step) if _WINF else None
+if _pa is None:
     sd = None
     diag.step("carte son : chargement sauté (plantage au lancement précédent)")
 else:
     import ctypes.util as _cu
     _fl = _cu.find_library
-    if sys.platform.startswith("win") and getattr(sys, "frozen", False):
+    if _WINF:
         # 0.47.4 : sounddevice prend d'abord un « portaudio.dll » trouvé dans le PATH de Windows
         # (laissé là par un autre programme radio) au lieu du PortAudio de TxPix : on l'en empêche.
         try:
@@ -104,8 +114,9 @@ else:
             _other = None
         if _other:
             diag.step("autre PortAudio dans le PATH, ignoré : %s" % _other)
-        _cu.find_library = lambda name: None if "portaudio" in str(name).lower() else _fl(name)
-    diag.step("ouverture de la carte son (PortAudio : liste des pilotes audio)…")
+        _mine = None if _pa == "A" else pavariant.path_of(_pa)      # 0.47.6 : version B ou C
+        _cu.find_library = lambda name: _mine if "portaudio" in str(name).lower() else _fl(name)
+    diag.step("ouverture de la carte son (PortAudio %s : liste des pilotes audio)…" % _pa)
     try:
         import sounddevice as sd
     except Exception:            # PortAudio absent
@@ -116,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.5"
+VERSION = "0.47.6"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1058,9 +1069,12 @@ class App(ctk.CTk):
             self.save_conf()
         if not self.conf.get("callsign"):
             self.log("Indiquez votre indicatif (Réglages).")
-        if diag.audio_crashed:                    # 0.47.3
+        if diag.audio_crashed and sd is None:    # 0.47.3
             self.log(AUDIO_CRASH_MSG)
             self.after(1500, lambda: messagebox.showwarning("TxPix", tr(AUDIO_CRASH_MSG), parent=self))
+        elif diag.audio_crashed:                  # 0.47.6 : une version de PortAudio de secours marche
+            self.log(tr("Carte son : un pilote audio faisait planter PortAudio ; TxPix utilise maintenant "
+                        "la version « {0} » ({1}).").format(_pa, pavariant.LABEL.get(_pa, "")))
         if self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
             self.after(800, self.toggle_rx)
 

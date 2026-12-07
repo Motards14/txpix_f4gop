@@ -9,12 +9,12 @@ import sys
 WIN = sys.platform.startswith("win")
 LEGACY = sys.version_info < (3, 9)
 _ucrt = [(f, '.') for f in _glob.glob('ucrt/*.dll')] if LEGACY else []
-_pa = []
+_pa = [(f, 'pa_variants') for f in _glob.glob('pa_variants/*.dll')]   # 0.47.6 : PortAudio B et C
 if not WIN:
     _pa = [(p, '.') for p in ('/usr/lib/x86_64-linux-gnu/libportaudio.so.2', '/usr/lib/libportaudio.so.2')
            if _os.path.exists(p)][:1]
 from PyInstaller.utils.hooks import collect_data_files
-MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'sites', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg', 'wizard', 'msgwin', 'diag']   # modules de TxPix (src/*.py)
+MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'sites', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg', 'wizard', 'msgwin', 'diag', 'pavariant']   # modules de TxPix (src/*.py)
 _datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('logo_txpix.png', '.'), ('essai_txpix.jpg', '.'), ('LICENSE.txt', '.'),
           ('LISEZMOI.txt', '.'), ('TxPix_mode_emploi.pdf', '.'), ('TxPix_user_manual_EN.pdf', '.'), ('emoji/*.png', 'emoji')]
 _datas += collect_data_files('customtkinter') + collect_data_files('certifi')

@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.47.6 — PortAudio de secours
+- Windows : trois versions de PortAudio embarquées (A : MME + DirectSound + WASAPI ; B : MME + WASAPI ;
+  C : MME seul). Après un plantage de la carte son au démarrage (pilotes FlexRadio DAX…), TxPix les
+  essaie chacune dans un petit processus séparé et garde la première qui marche (W0TTP).
+- Le résultat des essais est noté dans TxPix_demarrage.txt et dans le Journal.
+
 ## Version 0.47.5 — mode réduit : traduction et coller
 - Mode réduit : le dernier message s'affiche traduit dès que la traduction arrive.
 - Mode réduit : clic droit sur l'image (TX : coller, ouvrir, retoucher ; RX : mettre en ligne, ouvrir).

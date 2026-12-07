@@ -67,14 +67,25 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
-          cmake -S pa_src -B pa_build -A x64 "-DPA_USE_WDMKS=OFF" "-DPA_USE_ASIO=OFF" "-DPA_BUILD_STATIC=OFF" "-DPA_BUILD_SHARED=ON" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          if ($LASTEXITCODE) { exit 1 }
-          cmake --build pa_build --config Release
-          if ($LASTEXITCODE) { exit 1 }
-          $dll = Get-ChildItem pa_build -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
-          $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
-          Copy-Item $dll.FullName $dst -Force
-          echo "PortAudio remplacé : $($dll.FullName) -> $dst"
+          $common = @("-A", "x64", "-DPA_USE_WDMKS=OFF", "-DPA_USE_ASIO=OFF", "-DPA_BUILD_STATIC=OFF",
+                      "-DPA_BUILD_SHARED=ON", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
+          $vars = @{ "A" = @(); "B" = @("-DPA_USE_DS=OFF");
+                     "C" = @("-DPA_USE_DS=OFF", "-DPA_USE_WASAPI=OFF", "-DPA_USE_WDMKS_DEVICE_INFO=OFF") }
+          New-Item -ItemType Directory -Force src\pa_variants | Out-Null
+          foreach ($v in "A", "B", "C") {
+            cmake -S pa_src -B "pa_build_$v" @common @($vars[$v])
+            if ($LASTEXITCODE) { exit 1 }
+            cmake --build "pa_build_$v" --config Release
+            if ($LASTEXITCODE) { exit 1 }
+            $dll = Get-ChildItem "pa_build_$v" -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
+            if ($v -eq "A") {
+              $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
+            } else { $dst = "src\pa_variants\portaudio_$v.dll" }
+            Copy-Item $dll.FullName $dst -Force
+            echo "PortAudio $v : $($dll.FullName) -> $dst"
+            $h = python -c "import sys, ctypes; l = ctypes.CDLL(sys.argv[1]); print(l.Pa_Initialize(), l.Pa_GetHostApiCount())" "$dst"
+            echo "  Pa_Initialize, nombre d'interfaces : $h"
+          }
           $h = python -c "import sounddevice as sd; print(sd.get_portaudio_version()[1]); print('|'.join(h['name'] for h in sd.query_hostapis()))"
           echo $h
           if ("$h" -match "WDM-KS") { echo "::error::WDM-KS encore présent"; exit 1 }
@@ -83,6 +94,20 @@ jobs:
         if: steps.ver.outputs.exists == 'no'
         working-directory: src
         run: pyinstaller --noconfirm TxPix.spec
+
+      - name: "Essai des PortAudio A, B, C (--pa-probe, 0.47.6)"
+        if: steps.ver.outputs.exists == 'no'
+        working-directory: src
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist\TxPix_F4GOP\TxPix_F4GOP.exe").Path
+          $dlls = Get-ChildItem "dist\TxPix_F4GOP\_internal" -Recurse -Filter "*portaudio*.dll"
+          if ($dlls.Count -lt 3) { echo "::error::PortAudio B / C absents du programme"; exit 1 }
+          foreach ($d in $dlls) {
+            $p = Start-Process $exe -ArgumentList "--pa-probe", "`"$($d.FullName)`"" -Wait -PassThru
+            echo "$($d.FullName) : code $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { echo "::error::essai de $($d.Name) : code $($p.ExitCode)"; exit 1 }
+          }
 
       - name: Autotest
         if: steps.ver.outputs.exists == 'no'
@@ -201,14 +226,25 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch v19.7.0 https://github.com/PortAudio/portaudio.git pa_src
-          cmake -S pa_src -B pa_build -A x64 "-DPA_USE_WDMKS=OFF" "-DPA_USE_ASIO=OFF" "-DPA_BUILD_STATIC=OFF" "-DPA_BUILD_SHARED=ON" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          if ($LASTEXITCODE) { exit 1 }
-          cmake --build pa_build --config Release
-          if ($LASTEXITCODE) { exit 1 }
-          $dll = Get-ChildItem pa_build -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
-          $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
-          Copy-Item $dll.FullName $dst -Force
-          echo "PortAudio remplacé : $($dll.FullName) -> $dst"
+          $common = @("-A", "x64", "-DPA_USE_WDMKS=OFF", "-DPA_USE_ASIO=OFF", "-DPA_BUILD_STATIC=OFF",
+                      "-DPA_BUILD_SHARED=ON", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
+          $vars = @{ "A" = @(); "B" = @("-DPA_USE_DS=OFF");
+                     "C" = @("-DPA_USE_DS=OFF", "-DPA_USE_WASAPI=OFF", "-DPA_USE_WDMKS_DEVICE_INFO=OFF") }
+          New-Item -ItemType Directory -Force src\pa_variants | Out-Null
+          foreach ($v in "A", "B", "C") {
+            cmake -S pa_src -B "pa_build_$v" @common @($vars[$v])
+            if ($LASTEXITCODE) { exit 1 }
+            cmake --build "pa_build_$v" --config Release
+            if ($LASTEXITCODE) { exit 1 }
+            $dll = Get-ChildItem "pa_build_$v" -Recurse -Filter "portaudio*.dll" | Select-Object -First 1
+            if ($v -eq "A") {
+              $dst = python -c "import importlib.util as u, os; print(os.path.join(list(u.find_spec('_sounddevice_data').submodule_search_locations)[0], 'portaudio-binaries', 'libportaudio64bit.dll'))"
+            } else { $dst = "src\pa_variants\portaudio_$v.dll" }
+            Copy-Item $dll.FullName $dst -Force
+            echo "PortAudio $v : $($dll.FullName) -> $dst"
+            $h = python -c "import sys, ctypes; l = ctypes.CDLL(sys.argv[1]); print(l.Pa_Initialize(), l.Pa_GetHostApiCount())" "$dst"
+            echo "  Pa_Initialize, nombre d'interfaces : $h"
+          }
           $h = python -c "import sounddevice as sd; print(sd.get_portaudio_version()[1]); print('|'.join(h['name'] for h in sd.query_hostapis()))"
           echo $h
           if ("$h" -match "WDM-KS") { echo "::error::WDM-KS encore présent"; exit 1 }
