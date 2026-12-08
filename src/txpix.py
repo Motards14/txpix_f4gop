@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48"
+VERSION = "0.48.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -6457,10 +6457,18 @@ class App(ctk.CTk):
             cv.delete("all")
             self._imgs["wf"] = tk.PhotoImage(width=cw, height=h)
             cv.create_image(0, WF_TOP, anchor="nw", image=self._imgs["wf"])
+            # 0.48.1 : spectre plein (comme HFImage) : surface orangée sous la courbe, trait clair dessus
+            self._wf_fill = cv.create_polygon(0, SPEC_H - 2, cw, SPEC_H - 2, cw, SPEC_H - 2,
+                                              fill="#a85e14", outline="")
+            cv.create_line(0, SPEC_H - 1, cw, SPEC_H - 1, fill="#5a6270")            # ligne de base
+            for f in range(100, 3000, 100):              # échelle : petits traits tous les 100 Hz
+                x = f / WF_FMAX * (cw - 1)
+                big = f % 500 == 0
+                cv.create_line(x, SPEC_H - 1, x, SPEC_H + (3 if big else 1), fill="#8f9aa7" if big else "#5a6270")
             for f in range(500, 3000, 500):              # échelle des fréquences
-                cv.create_text(f / WF_FMAX * (cw - 1), SPEC_H + 7, text=str(f), fill="#8f9aa7",
+                cv.create_text(f / WF_FMAX * (cw - 1), SPEC_H + 9, text=str(f), fill="#8f9aa7",
                                font=("Segoe UI", 7))
-            self._wf_spec = cv.create_line(0, SPEC_H - 3, cw, SPEC_H - 3, fill="#f0a040", width=1)
+            self._wf_spec = cv.create_line(0, SPEC_H - 3, cw, SPEC_H - 3, fill="#ffb347", width=1)
             self._wf_band = cv.create_line(0, 0, 0, 0, fill="#ff6b4a", width=3)
             self._wf_silent = cv.create_text(cw / 2, WF_TOP + h / 2, text="pas de signal d'entrée",
                                              fill="#8f9aa7", font=("Segoe UI", 10), state="hidden")
@@ -6475,16 +6483,18 @@ class App(ctk.CTk):
         nr = min(6, max(1, self.wf_rows))
         norm = (img[:nr] - self.wf_lo[:nr, None]) / (self.wf_hi[:nr, None] - self.wf_lo[:nr, None] + 1e-9)
         recent = np.mean(norm, axis=0)
-        recent = np.convolve(recent, np.ones(7) / 7, mode="same")
-        self.spec = recent if self.spec is None or self.spec.shape != recent.shape else 0.6 * self.spec + 0.4 * recent
+        recent = np.convolve(recent, np.ones(3) / 3, mode="same")     # 0.48.1 : plus de détail (HFImage)
+        self.spec = recent if self.spec is None or self.spec.shape != recent.shape else 0.5 * self.spec + 0.5 * recent
         smin = np.percentile(self.spec, 5)
-        smax = max(np.percentile(self.spec, 99.5), smin + 0.6)
+        smax = max(np.percentile(self.spec, 99.9), smin + 0.6) + 0.25 * (np.percentile(self.spec, 99.9) - smin)
         xs = np.arange(0, cw, 2)
         if silent:
             ys = np.full(len(xs), SPEC_H - 3.0)
         else:
             ys = SPEC_H - 3 - (self.spec[cols[xs]] - smin) / (smax - smin + 1e-9) * (SPEC_H - 6)
-        cv.coords(self._wf_spec, *np.column_stack([xs, np.clip(ys, 2, SPEC_H - 2)]).ravel().tolist())
+        pts = np.column_stack([xs, np.clip(ys, 2, SPEC_H - 2)]).ravel().tolist()
+        cv.coords(self._wf_spec, *pts)
+        cv.coords(self._wf_fill, 0, SPEC_H - 2, *pts, xs[-1], SPEC_H - 2)    # 0.48.1 : surface pleine
         # trait rouge à gauche : lignes de notre émission (refait seulement s'il a bougé)
         txr = self.wf_tx[:h]
         edges = np.flatnonzero(np.diff(np.concatenate([[0], txr.astype(int), [0]]))) if txr.any() else []

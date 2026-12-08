@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.1 — spectre plein
+- Spectre au-dessus de la cascade comme dans HFImage : surface pleine orangée avec un trait clair,
+  plus de détail (moins lissé), de la marge en haut, petits traits d'échelle tous les 100 Hz.
+
 ## Version 0.48 — photo avec la webcam
 - Bouton 📷 (à côté de la taille de l'image) et « Photo avec la webcam… » dans le clic droit de
   l'image TX : aperçu en direct (effet miroir au choix), compte à rebours de 3 s, « Prendre la
