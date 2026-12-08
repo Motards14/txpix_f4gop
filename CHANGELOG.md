@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.7 — fenêtre « Nouveautés »
+- Au premier lancement après une mise à jour, une fenêtre montre les nouveautés de la version
+  installée et de celle d'avant (comme HFImage). Elle se rouvre par ⚙ → « Nouveautés de TxPix… ».
+  Dans les autres langues, traduction automatique.
+
 ## Version 0.48.6 — Sites des stations ajustable
 - « Sites des stations » : case « Ajuster à la fenêtre » (cochée par défaut) : les vignettes
   grandissent ou rapetissent avec la fenêtre, toutes les stations restent visibles (demande de

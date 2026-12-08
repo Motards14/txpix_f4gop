@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.6"
+VERSION = "0.48.7"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1076,6 +1076,7 @@ class App(ctk.CTk):
             self.log(dmsg)
         self.after_idle(lambda: setattr(self, "_ready_s", _time.time() - _T0))     # 0.44.3
         self.after_idle(diag.started)
+        self.after(2500, self._news_after_update)    # 0.48.7 : « Nouveautés » après une mise à jour
         self.after(1500, self._tidy_root)                                          # 0.44.11
         self.after_idle(lambda: self.log(tr("TxPix prêt en {0} s").format(
             ("%.1f" % (_time.time() - _T0)).replace(".", "," if lang.i18n.get_lang() == "fr" else "."))))
@@ -3317,6 +3318,23 @@ class App(ctk.CTk):
                                      font=ctk.CTkFont(weight="bold"), command=self._do_update)
         self.btn_upd.pack(side="right", padx=4)
         self.log(tr("Nouvelle version de TxPix : {0} (vous avez la {1})").format(info["version"], VERSION))
+
+    def _news_after_update(self):
+        """0.48.7 : premier lancement après une mise à jour -> fenêtre « Nouveautés » (comme HFImage)."""
+        prev = self.conf.get("seen_version")
+        self.conf["seen_version"] = VERSION
+        self.save_conf()
+        if prev and prev != VERSION and updater.newer(VERSION, prev):
+            self.show_news(prev)
+        elif not prev and self.conf.get("wizard_done"):   # déjà installé avant la 0.48.7 : la dernière seule
+            self.show_news(None, last_only=True)
+
+    def show_news(self, since=None, last_only=False):
+        import news
+        try:
+            news.show(self, since, VERSION, i18n.get_lang(), last_only)
+        except Exception as e:
+            self.log("Nouveautés : %s" % e)
 
     def _close_banner(self):
         b = getattr(self, "banner", None)
@@ -6299,6 +6317,7 @@ class App(ctk.CTk):
         m.add_command(label="Mesurer la vitesse…", command=self.speed_test)                  # 0.44.3
         m.add_command(label="Soutenir TxPix (don)…", command=lambda: webbrowser.open(DONATE_URL))   # 0.43.3
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
+        m.add_command(label="Nouveautés de TxPix…", command=lambda: self.show_news(None))      # 0.48.7
         m.add_command(label="Rechercher une mise à jour", command=lambda: self.check_update(quiet=False))
         m.add_command(label="À propos de TxPix", command=self.about)
         b = self.btn_gear
