@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.5 — glisser-déposer une image
+- Glisser une image sur l'onglet TX (ou sur l'image du mode réduit) : fichier de l'Explorateur ou
+  image d'une page web (téléchargée dans le dossier TX). Cadre de couleur pendant le survol
+  (demande de N9LV). Module tkinterdnd2 / TkDnD (MIT).
+- Connexion FTP refusée : le message rappelle de vérifier les majuscules et minuscules de
+  l'identifiant (cas rencontré par N9LV).
+
 ## Version 0.48.4 — hommage en image, bord des onglets
 - « Dédié à W3WVG » : la fenêtre montre maintenant l'image de l'hommage (F4GOP) ; dans les autres
   langues, la traduction du texte s'affiche dessous.

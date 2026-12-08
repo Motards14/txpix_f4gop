@@ -12,3 +12,4 @@ packaging==24.0
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10
 opencv-python-headless==4.14.0.94
+tkinterdnd2==0.4.3

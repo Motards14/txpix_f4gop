@@ -171,7 +171,8 @@ def _ftp_connect(cfg, timeout=20):
             ftp.connect(host, port)
             ftp.login(cfg.get("user", ""), cfg.get("password", ""))
     except ftplib.error_perm as e:
-        raise RuntimeError(f"connexion FTP refusée : {e} (identifiant / mot de passe ?)") from e
+        raise RuntimeError(f"connexion FTP refusée : {e} (identifiant / mot de passe ? attention aux "
+                           f"majuscules et minuscules, l'identifiant doit être tapé exactement)") from e
     except OSError as e:
         hint = "\n" + "Essayez sans « FTPS » (case décochée), comme dans EasyPal." if cfg.get("tls") else ""
         raise RuntimeError(f"serveur FTP injoignable ({host}:{port}) : {e}{hint}") from e

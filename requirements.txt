@@ -8,3 +8,4 @@ certifi
 customtkinter
 comtypes ; sys_platform == "win32"
 opencv-python-headless   # webcam (facultatif)
+tkinterdnd2   # glisser-déposer (facultatif)

@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.4"
+VERSION = "0.48.5"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1539,6 +1539,7 @@ class App(ctk.CTk):
         self.tx_pic.bind("<ButtonRelease-1>", self._cmp_click, add="+")
         self.edit = EditBridge(self)
         self.tx_editor = txedit.TxEditor(self.edit, self.tx_pic)
+        self._dnd_target(self.tx_pic)            # 0.48.5 : glisser une image sur TX (demande de N9LV)
         self.grid_rx = self._grid_tab(self.tabs.tab("30 dernières RX"), RX_DIR)
         self.grid_tx = self._grid_tab(self.tabs.tab("30 dernières TX"), TX_DIR)
         self._lazy_pages = {"Simulation": self._page_sim, "Réglages": self._page_settings}   # 0.34 : au 1er clic
@@ -3723,6 +3724,110 @@ class App(ctk.CTk):
             self.log("Réglages non enregistrés : %s" % e)
 
     # -------------------------------------------------------- image à envoyer
+    # ------------------------------------------------- 0.48.5 : glisser-déposer une image sur TX
+    IMG_EXT = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff")
+
+    def _dnd_ready(self):
+        """Charge TkDnD (module tkinterdnd2) une fois ; False s'il manque."""
+        if getattr(self, "_dnd_ok", None) is None:
+            try:
+                from tkinterdnd2 import TkinterDnD
+                TkinterDnD._require(self)
+                self._dnd_ok = True
+            except Exception as e:
+                self._dnd_ok = False
+                diag.step("glisser-déposer indisponible : %s" % e)
+        return self._dnd_ok
+
+    def _dnd_target(self, view, compact=False):
+        if not self._dnd_ready():
+            return
+        try:
+            from tkinterdnd2 import DND_FILES, DND_TEXT
+            view.drop_target_register(DND_FILES, DND_TEXT)
+            hl = view.cget("highlightthickness"), view.cget("highlightbackground")
+
+            def enter(e):
+                if compact and getattr(self, "_cmp_side", "RX") != "TX":
+                    self._cmp_side_set("TX")
+                view.configure(highlightthickness=3, highlightbackground=self._color(C_ACCENT),
+                               highlightcolor=self._color(C_ACCENT))
+                return e.action
+
+            def leave(e):
+                view.configure(highlightthickness=hl[0], highlightbackground=hl[1])
+                return e.action
+
+            def drop(e):
+                leave(e)
+                self._dropped(e.data)
+                return e.action
+            view.dnd_bind("<<DropEnter>>", enter)
+            view.dnd_bind("<<DropLeave>>", leave)
+            view.dnd_bind("<<Drop>>", drop)
+        except Exception as e:
+            diag.step("glisser-déposer : %s" % e)
+
+    def _color(self, c):
+        return c[1] if isinstance(c, (tuple, list)) and ctk.get_appearance_mode() == "Dark" else \
+            (c[0] if isinstance(c, (tuple, list)) else c)
+
+    def _dropped(self, data):
+        """Fichier image (Explorateur) ou lien d'image (navigateur) lâché sur TX."""
+        if self.tx_busy:
+            return
+        try:
+            items = list(self.tk.splitlist(data))
+        except Exception:
+            items = [data]
+        import re
+        for it in items:
+            it = str(it).strip()
+            if it.lower().startswith("file://"):
+                from urllib.parse import unquote, urlparse
+                u = urlparse(it)
+                it = unquote(u.path)
+                if sys.platform.startswith("win") and re.match(r"^/[A-Za-z]:", it):
+                    it = it[1:]
+            if os.path.isfile(it):
+                if it.lower().endswith(self.IMG_EXT):
+                    self.load_image(it)
+                    self.tabs.set("TX")
+                else:
+                    messagebox.showerror("TxPix", tr("Ce fichier n'est pas une image : {0}").format(
+                        os.path.basename(it)), parent=self)
+                return
+            m = re.search(r"https?://\S+", it)
+            if m:
+                self._drop_url(m.group(0))
+                return
+        messagebox.showerror("TxPix", tr("Rien d'utilisable dans ce qui a été déposé."), parent=self)
+
+    def _drop_url(self, url):
+        """Image glissée depuis une page web : téléchargée dans le dossier TX, puis chargée."""
+        self.set_status(tr("Téléchargement de l'image déposée…"))
+
+        def work():
+            try:
+                import urllib.request
+                import netssl
+                req = urllib.request.Request(url, headers={"User-Agent": "TxPix/" + VERSION})
+                with urllib.request.urlopen(req, timeout=20, context=netssl.context()) as r:
+                    data = r.read(30 * 1024 * 1024)
+                im = Image.open(io.BytesIO(data))
+                im.load()
+                ext = {"JPEG": ".jpg", "PNG": ".png", "GIF": ".gif", "WEBP": ".webp", "BMP": ".bmp"}.get(
+                    im.format or "", ".png")
+                os.makedirs(TX_DIR, exist_ok=True)
+                p = os.path.join(TX_DIR, time.strftime("web_%Y%m%d_%H%M%S") + ext)
+                with open(p, "wb") as fh:
+                    fh.write(data)
+                self.ui(lambda: (self.load_image(p), self.tabs.set("TX")))
+            except Exception as e:
+                msg = tr("Image déposée non téléchargée : {0}").format(e)
+                self.ui(lambda: messagebox.showerror("TxPix", msg, parent=self))
+        threading.Thread(target=work, daemon=True, name="dépôt-image").start()
+
     def open_webcam(self):
         """0.48 : photo avec la webcam -> onglet TX (OpenCV chargé seulement ici)."""
         w = getattr(self, "_webcam", None)
@@ -6594,6 +6699,7 @@ class App(ctk.CTk):
                                            bg=self._pic_bg())
         self.cmp_pic.pack(fill="both", expand=True, padx=8, pady=(4, 8))
         self.cmp_pic.menu_cb = self._cmp_menu                              # 0.47.5 : clic droit
+        self._dnd_target(self.cmp_pic, compact=True)                       # 0.48.5
         self.cmp_pic.bind("<ButtonPress-1>", lambda e: setattr(self, "_cmp_p0", (e.x, e.y)), add="+")
         self.cmp_pic.bind("<ButtonRelease-1>", self._cmp_pic_click, add="+")
         self.cmp_pic.bind("<Double-Button-1>", lambda e: self._cmp_side == "RX" and self.current and

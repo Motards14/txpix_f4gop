@@ -17,13 +17,13 @@ from PyInstaller.utils.hooks import collect_data_files
 MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'sites', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg', 'wizard', 'msgwin', 'diag', 'pavariant', 'webcam']   # modules de TxPix (src/*.py)
 _datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('logo_txpix.png', '.'), ('essai_txpix.jpg', '.'), ('hommage_w3wvg.jpg', '.'), ('LICENSE.txt', '.'),
           ('LISEZMOI.txt', '.'), ('TxPix_mode_emploi.pdf', '.'), ('TxPix_user_manual_EN.pdf', '.'), ('emoji/*.png', 'emoji')]
-_datas += collect_data_files('customtkinter') + collect_data_files('certifi')
+_datas += collect_data_files('customtkinter') + collect_data_files('certifi') + collect_data_files('tkinterdnd2')
 
 a = Analysis(['txpix.py'], pathex=['.'],
              binaries=_ucrt + _pa,
              datas=_datas,
              hiddenimports=MODULES + ["PIL._tkinter_finder", "PIL.ImageTk", "serial.tools.list_ports", "paho.mqtt.client",
-                                      "tkinter.colorchooser", "tkinter.simpledialog", "cv2"]
+                                      "tkinter.colorchooser", "tkinter.simpledialog", "cv2", "tkinterdnd2"]
                            + (["comtypes", "comtypes.client"] if WIN else []),
              excludes=['scipy', 'matplotlib', 'pandas', 'IPython', 'pytest',
                        'setuptools', 'pkg_resources', 'comtypes.test'])
