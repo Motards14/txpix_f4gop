@@ -40,6 +40,34 @@ for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXP
     os.environ.setdefault(_v, "1")
 import customtkinter as ctk
 diag.step("interface (customtkinter) chargée")
+try:                              # 0.48.4 : bord du bas des onglets coupé avec le zoom de Windows :
+    _tv_draw0 = ctk.CTkTabview._draw  # le cadre est dessiné à la taille réelle de son dessin (canvas)
+
+    def _tv_draw(self, no_color_updates=False):
+        eng = self._draw_engine
+        f = eng.draw_rounded_rect_with_border
+
+        def clamp(w, h, *a, **k):
+            try:
+                ch, cw = self._canvas.winfo_height(), self._canvas.winfo_width()
+                if ch > 20:
+                    h = min(h, ch)
+                if cw > 20:
+                    w = min(w, cw)
+            except Exception:
+                pass
+            return f(w, h, *a, **k)
+        eng.draw_rounded_rect_with_border = clamp
+        try:
+            return _tv_draw0(self, no_color_updates)
+        finally:
+            try:
+                del eng.draw_rounded_rect_with_border
+            except AttributeError:
+                pass
+    ctk.CTkTabview._draw = _tv_draw
+except Exception:
+    pass
 try:                              # 0.47.4 : molette au-dessus d'une liste déroulante (widget Tcl sans objet
     from customtkinter.windows.widgets import ctk_scrollable_frame as _csf     # Python) : erreur en rafale
     _csf_check = _csf.CTkScrollableFrame._check_if_valid_scroll
@@ -77,6 +105,7 @@ import rxokmap
 import decodlg
 import wftdlg
 import imageview
+import i18n
 import lang
 import translate
 import webbrowser
@@ -127,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.3"
+VERSION = "0.48.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1496,6 +1525,7 @@ class App(ctk.CTk):
                                    border_color=C_BORDER, segmented_button_selected_color=C_ACCENT,
                                    command=self._tab_changed)
         self.tabs.pack(fill="both", expand=True, padx=(4, 0), pady=(0, 4))      # 0.48.3 : idem
+        self.tabs._canvas.bind("<Configure>", lambda e: self.tabs._draw(), add="+")   # 0.48.4
         for t in ("RX", "TX", "30 dernières RX", "30 dernières TX", "Messages", "Log",
                   "Simulation", "Réglages", "Journal"):
             self.tabs.add(t)
@@ -6193,14 +6223,25 @@ class App(ctk.CTk):
         w.resizable(False, False)
         c = card(w, None)
         c.pack(padx=16, pady=16)
-        self._imgs["us_big"] = ctk.CTkImage(draw_us_flag(120, 64), draw_us_flag(120, 64), size=(120, 64))
-        ctk.CTkLabel(c, text="", image=self._imgs["us_big"]).pack(pady=(18, 8))
-        ctk.CTkLabel(c, text="W3WVG", font=ctk.CTkFont(size=22, weight="bold"), text_color=C_ACCENT).pack()
-        ctk.CTkLabel(c, text=DEDICATION, wraplength=420, justify="center",
-                     font=ctk.CTkFont(size=13)).pack(padx=24, pady=(10, 6))
-        ctk.CTkLabel(c, text="Denis F4GOP", font=ctk.CTkFont(size=13, slant="italic"),
-                     text_color=C_MUTED).pack(pady=(0, 6))
-        ctk.CTkButton(c, text="Fermer", width=100, command=w.destroy).pack(pady=(6, 18))
+        here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        try:                                      # 0.48.4 : l'image de l'hommage (F4GOP)
+            im = Image.open(os.path.join(here, "hommage_w3wvg.jpg")).convert("RGB")
+            side = max(320, min(620, self.winfo_screenheight() - 300))
+            im = im.resize((side, side), Image.LANCZOS)
+            self._imgs["hommage"] = ctk.CTkImage(im, im, size=(side, side))
+            ctk.CTkLabel(c, text="", image=self._imgs["hommage"]).pack(padx=14, pady=(14, 6))
+            if i18n.get_lang() != "fr":           # le texte de l'image est en français : traduction dessous
+                ctk.CTkLabel(c, text=tr(DEDICATION), wraplength=side, justify="center",
+                             font=ctk.CTkFont(size=12)).pack(padx=14, pady=(2, 4))
+        except Exception:                         # image absente : l'ancienne présentation
+            self._imgs["us_big"] = ctk.CTkImage(draw_us_flag(120, 64), draw_us_flag(120, 64), size=(120, 64))
+            ctk.CTkLabel(c, text="", image=self._imgs["us_big"]).pack(pady=(18, 8))
+            ctk.CTkLabel(c, text="W3WVG", font=ctk.CTkFont(size=22, weight="bold"), text_color=C_ACCENT).pack()
+            ctk.CTkLabel(c, text=DEDICATION, wraplength=420, justify="center",
+                         font=ctk.CTkFont(size=13)).pack(padx=24, pady=(10, 6))
+            ctk.CTkLabel(c, text="Denis F4GOP", font=ctk.CTkFont(size=13, slant="italic"),
+                         text_color=C_MUTED).pack(pady=(0, 6))
+        ctk.CTkButton(c, text="Fermer", width=100, command=w.destroy).pack(pady=(6, 14))
 
     def about(self):
         messagebox.showinfo("TxPix", ("TxPix F4GOP  v%s\n\nImages en mode hybride (Internet + annonce GMSK sur HF)."

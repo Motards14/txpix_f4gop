@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.4 — hommage en image, bord des onglets
+- « Dédié à W3WVG » : la fenêtre montre maintenant l'image de l'hommage (F4GOP) ; dans les autres
+  langues, la traduction du texte s'affiche dessous.
+- Le bord du bas du cadre des onglets RX / TX… n'est plus coupé avec le zoom de Windows (le cadre
+  est dessiné à la taille réelle de sa zone de dessin).
+
 ## Version 0.48.3 — contours du bas
 - Le contour du bas des cadres (stations, onglets) est de nouveau complet : les listes ne le
   recouvrent plus, et une petite marge évite qu'il soit coupé avec le zoom de Windows.
