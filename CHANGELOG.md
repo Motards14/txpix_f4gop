@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.10 — rapport pour F4GOP en un clic
+- ⚙ → « Préparer un rapport pour F4GOP… » : un seul fichier zip dans Documents, avec le résumé du
+  PC (Windows, écran, cartes son, poste, serveur), les réglages SANS aucun mot de passe et les
+  fichiers de diagnostic. « Écrire à F4GOP » prépare le message : il ne reste qu'à joindre le fichier.
+- Le fichier de démarrage du lancement d'avant est gardé (TxPix_demarrage_precedent.txt) : après
+  une fermeture brutale, il part dans le rapport.
+
 ## Version 0.48.9 — émission immédiate, même avec une liaison lente
 - L'image TX est déposée sur le serveur à l'avance, 3 s après sa dernière modification : au clic
   sur ÉMISSION, l'annonce part tout de suite (idée de N9LV, pour les liaisons Internet lentes).

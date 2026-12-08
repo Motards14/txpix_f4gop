@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.9"
+VERSION = "0.48.10"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -6477,6 +6477,7 @@ class App(ctk.CTk):
         m.add_command(label="Mode d'emploi (PDF)", command=self.open_manual)                # 0.40
         m.add_command(label="Ma station (infos sur les images)…", command=self.trafic_dialog)   # 0.44.8
         m.add_command(label="Mesurer la vitesse…", command=self.speed_test)                  # 0.44.3
+        m.add_command(label="Préparer un rapport pour F4GOP…", command=self.make_report)     # 0.48.10
         m.add_command(label="Soutenir TxPix (don)…", command=lambda: webbrowser.open(DONATE_URL))   # 0.43.3
         m.add_command(label="Dossier de TxPix", command=lambda: self._open_path(DATA_DIR))
         m.add_command(label="Nouveautés de TxPix…", command=lambda: self.show_news(None))      # 0.48.7
@@ -6484,6 +6485,33 @@ class App(ctk.CTk):
         m.add_command(label="À propos de TxPix", command=self.about)
         b = self.btn_gear
         m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def make_report(self):
+        """0.48.10 : journal, fichiers de diagnostic et réglages (sans mot de passe) en un seul zip."""
+        import report
+        try:
+            sc = "%d × %d, agrandissement %s" % (self.winfo_screenwidth(), self.winfo_screenheight(),
+                                                 ctk.ScalingTracker.get_window_scaling(self))
+        except Exception:
+            sc = ""
+        h = self.conf.get("hyb", {})
+        info = {"version": VERSION, "call": self.callsign(), "data_dir": DATA_DIR, "screen": sc,
+                "pa": "%s (%s)" % (_pa, pavariant.LABEL.get(_pa, "")) if _pa else "",
+                "out_dev": self.v_out.get(), "in_dev": self.v_in.get(),
+                "rig": radio.describe(self.radio_cfg),
+                "server": "%s  dossier « %s »  lien %s  FTPS %s" % (h.get("host", ""), h.get("dir", ""),
+                                                                 self.hyb_cfg()["url"], "oui" if h.get("tls") else "non"),
+                "net": "%s, %d station(s) en ligne" % ("connecté" if self.net is not None and self.net.connected
+                                                        else "non connecté", len(self.online)),
+                "lang": self.conf.get("lang", "")}
+        try:
+            self.save_conf()
+            path, files = report.build(info, self.conf, diag.DIR or DATA_DIR, diag.DIR or DATA_DIR)
+        except Exception as e:
+            messagebox.showerror("TxPix", tr("Rapport impossible : {0}").format(e))
+            return
+        self.log(tr("Rapport pour F4GOP prêt : {0}").format(path))
+        report.ReportWindow(self, path, files, VERSION, self.callsign())
 
     def wft_dialog(self):
         w = getattr(self, "_wft_win", None)

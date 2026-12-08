@@ -50,6 +50,11 @@ def start():
             audio_crashed = AUDIO_STEP in last
         except Exception:
             audio_crashed = False
+        try:                                       # 0.48.10 : le lancement d'avant est gardé (rapport)
+            if os.path.exists(path("demarrage")):
+                os.replace(path("demarrage"), path("demarrage_precedent"))
+        except OSError:
+            pass
         _start = open(path("demarrage"), "w", encoding="utf-8", buffering=1)
         _start.write("TxPix F4GOP : démarrage du %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
         _start.write("Windows / système : %s ; Python %s ; programme : %s\n" % (

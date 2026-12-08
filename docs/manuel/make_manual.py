@@ -844,7 +844,10 @@ def build(lang):
               "Certains pilotes audio (DAX de Flex, cartes virtuelles…) peuvent faire planter la bibliothèque du son. "
               "Après un tel plantage, TxPix essaie tout seul, au lancement suivant, trois versions de cette "
               "bibliothèque (A : MME + DirectSound + WASAPI, B : MME + WASAPI, C : MME seul) et garde celle qui "
-              "marche. En dernier recours, il démarre sans son et le dit."],
+              "marche. En dernier recours, il démarre sans son et le dit.",
+              "Le plus simple : ⚙ → <b>Préparer un rapport pour F4GOP…</b>. TxPix met dans un seul fichier zip "
+              "(dans Documents) un résumé du PC, les réglages <b>sans aucun mot de passe</b> et ces fichiers de "
+              "diagnostic. <b>Écrire à F4GOP</b> prépare le message : il ne reste qu'à joindre le fichier."],
              ["TxPix writes three files in <b>Documents</b>: <b>TxPix_demarrage.txt</b> (each start-up step: the last "
               "line tells where it stopped), <b>TxPix_plantage.txt</b> (what TxPix was doing at the time of the "
               "crash) and <b>TxPix_journal.txt</b> (copy of the Event log). They are never sent by themselves: attach "
@@ -852,7 +855,10 @@ def build(lang):
               "Some audio drivers (Flex DAX, virtual cards…) can make the sound library crash. After such a crash, "
               "TxPix tries by itself, at the next start, three versions of that library (A: MME + DirectSound + "
               "WASAPI, B: MME + WASAPI, C: MME only) and keeps the one that works. As a last resort, it starts "
-              "without sound and says so."]))
+              "without sound and says so.",
+              "The simplest way: ⚙ → <b>Prepare a report for F4GOP…</b>. TxPix puts into a single zip file (in "
+              "Documents) a summary of the PC, the settings <b>without any password</b> and these diagnostic "
+              "files. <b>Write to F4GOP</b> prepares the message: you only have to attach the file."]))
     s.append(P(T("Problèmes fréquents", "Common problems"), "h2"))
     s.append(table([[T("Problème", "Problem"), T("Cause probable", "Likely cause"), T("Solution", "Solution")],
                     [T("ÉMISSION refusée : serveur", "TRANSMIT refused: server"),
