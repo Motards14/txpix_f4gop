@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.3 — contours du bas
+- Le contour du bas des cadres (stations, onglets) est de nouveau complet : les listes ne le
+  recouvrent plus, et une petite marge évite qu'il soit coupé avec le zoom de Windows.
+
 ## Version 0.48.2 — spectre réactif
 - Le spectre montre la dernière mesure (toutes les 85 ms) au lieu d'une moyenne sur 0,5 s :
   il bouge en direct comme dans HFImage ; seule l'échelle s'adapte lentement.

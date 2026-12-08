@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.2"
+VERSION = "0.48.3"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1495,7 +1495,7 @@ class App(ctk.CTk):
         self.tabs = ctk.CTkTabview(right, fg_color=C_CARD, corner_radius=14, border_width=1,
                                    border_color=C_BORDER, segmented_button_selected_color=C_ACCENT,
                                    command=self._tab_changed)
-        self.tabs.pack(fill="both", expand=True, padx=(4, 0), pady=(0, 2))
+        self.tabs.pack(fill="both", expand=True, padx=(4, 0), pady=(0, 4))      # 0.48.3 : idem
         for t in ("RX", "TX", "30 dernières RX", "30 dernières TX", "Messages", "Log",
                   "Simulation", "Réglages", "Journal"):
             self.tabs.add(t)
@@ -1662,10 +1662,10 @@ class App(ctk.CTk):
     def _left_stations(self, parent):
         """Stations entendues | Rx OK, séparés par une barre réglable à la souris (comme HFImage)."""
         c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=14, border_width=1, border_color=C_BORDER)
-        c.pack(fill="both", expand=True, pady=(2, 0))
+        c.pack(fill="both", expand=True, pady=(2, 4))      # 0.48.3 : marge en bas (bord coupé avec le zoom de Windows)
         self.plists = tk.PanedWindow(c, orient="horizontal", sashwidth=6, sashrelief="flat", bd=0,
                                      opaqueresize=True, sashcursor="sb_h_double_arrow")
-        self.plists.pack(fill="both", expand=True, padx=5, pady=(5, 0))
+        self.plists.pack(fill="both", expand=True, padx=5, pady=(5, 6))   # 0.48.3 : ne couvre plus le bord du bas
         bold = ctk.CTkFont(size=11, weight="bold")
         sp = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
         self.plists.add(sp, minsize=80, stretch="always", width=190)
