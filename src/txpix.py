@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.11"
+VERSION = "0.48.12"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -164,6 +164,13 @@ AUDIO_CRASH_MSG = ("Un pilote audio a fait planter TxPix au lancement précéden
                    "sans carte son. Fermez le programme audio en cause (par exemple FlexRadio DAX), puis "
                    "relancez TxPix. Le fichier TxPix_demarrage.txt (dossier Documents) le montre.")
 CMP_GEOM, CMP_MIN = "683x728", (640, 640)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
+UI_S = 1.0                         # 0.48.12 : taille de l'affichage (les séparateurs suivent)
+
+
+def S(px):
+    return int(round(px * UI_S))
+
+
 LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
 THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
 WF_RANGE = {"Faible": 40.0, "Normal": 30.0, "Fort": 20.0}   # écart minimal des couleurs (dB)
@@ -336,6 +343,14 @@ def apply_look(conf):
     LOOK.update(family=None if not fam or fam.startswith("(") else fam, delta=look.font_delta(conf),
                 bold=bool(conf.get("font_bold")))
     T["CTkFont"]["size"] = 13 + LOOK["delta"]
+    try:                                          # 0.48.12 : « Taille de l'affichage » (grands caractères)
+        sc = float(conf.get("ui_scale") or 1.0)
+    except (TypeError, ValueError):
+        sc = 1.0
+    sc = max(0.8, min(1.6, sc))
+    g["UI_S"] = sc
+    if sc != 1.0:
+        ctk.set_widget_scaling(sc)
     if LOOK["family"]:
         T["CTkFont"]["family"] = LOOK["family"]
     if LOOK["bold"]:
@@ -1071,6 +1086,7 @@ class App(ctk.CTk):
         threading.Thread(target=self._rig_poll, daemon=True).start()
         self.after(100, self._poll)
         self.after(400, self._restore_layout)
+        self.after(1500, self._rx_fit)            # 0.48.12 : Réception jamais coupée (grands caractères)
         if self.conf.get("compact"):
             self.after(450, lambda: self.set_compact(True, start=True))
         elif self.conf.get("win_zoomed"):         # 0.46.10 : plein écran retrouvé
@@ -1500,7 +1516,7 @@ class App(ctk.CTk):
         self.pmain.grid(row=2, column=0, columnspan=3, sticky="nsew", padx=(8, 8), pady=(4, 2))
         # --- colonne de gauche : RX, boutons, puis cascade ↕ stations
         left = ctk.CTkFrame(self.pmain, fg_color=C_BG, corner_radius=0)
-        self.pmain.add(left, minsize=300, width=LAYOUT0["main"], stretch="never")
+        self.pmain.add(left, minsize=S(300), width=S(LAYOUT0["main"]), stretch="never")
         pw["sashcursor"] = "sb_v_double_arrow"
         # 0.35 : fenêtre Réception réglable en hauteur (barre en dessous, comme cascade ↕ stations)
         self.ptop = tk.PanedWindow(left, orient="vertical", **pw)
@@ -1509,6 +1525,7 @@ class App(ctk.CTk):
         self._left_rx(rxp)
         rxp.update_idletasks()
         self.rx_h0 = rxp.winfo_reqheight()          # hauteur d'origine (la plus petite)
+        self._rxp = rxp
         self.ptop.add(rxp, minsize=self.rx_h0, height=self.rx_h0, stretch="never")
         rest = ctk.CTkFrame(self.ptop, fg_color=C_BG, corner_radius=0)
         self.ptop.add(rest, minsize=260, stretch="always")
@@ -1521,7 +1538,7 @@ class App(ctk.CTk):
         self._left_wf(wfp)
         # 0.47 : enfant de la fenêtre (et non du séparateur) pour pouvoir passer à droite en mode réduit
         stp = self._stp = ctk.CTkFrame(self, fg_color=C_BG, corner_radius=0)
-        self.pleft.add(stp, minsize=110, height=LAYOUT0["stations"], stretch="never")
+        self.pleft.add(stp, minsize=S(110), height=S(LAYOUT0["stations"]), stretch="never")
         self._left_stations(stp)
         self._style_panes()
 
@@ -1707,7 +1724,7 @@ class App(ctk.CTk):
         self.plists.pack(fill="both", expand=True, padx=5, pady=(5, 6))   # 0.48.3 : ne couvre plus le bord du bas
         bold = ctk.CTkFont(size=11, weight="bold")
         sp = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
-        self.plists.add(sp, minsize=80, stretch="always", width=190)
+        self.plists.add(sp, minsize=S(80), stretch="always", width=S(190))
         sh = ctk.CTkFrame(sp, fg_color="transparent")
         sh.pack(fill="x")
         # 0.47.9 : tri de la liste par nom ou par fréquence (demande de N9LV)
@@ -1721,7 +1738,7 @@ class App(ctk.CTk):
         self.st_list = ctk.CTkScrollableFrame(sp, fg_color=C_CARD2, corner_radius=6, height=120, width=80)
         self.st_list.pack(fill="both", expand=True)
         op = ctk.CTkFrame(self.plists, fg_color=C_CARD, corner_radius=0)
-        self.plists.add(op, minsize=80, stretch="always", width=125)
+        self.plists.add(op, minsize=S(80), stretch="always", width=S(125))
         oh = ctk.CTkFrame(op, fg_color="transparent")
         oh.pack(fill="x")
         ctk.CTkButton(oh, text="Carte", width=44, height=16, corner_radius=4, fg_color=C_CARD2,
@@ -3040,6 +3057,19 @@ class App(ctk.CTk):
                           command=self._lang_changed).grid(row=8, column=1, sticky="w", padx=12, pady=(10, 0))
         ctk.CTkLabel(g, text="Traductions écrites avec l'aide d'une IA : corrections bienvenues (f4gop.denis@gmail.com).",
                      text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=9, column=1, columnspan=2,
+                                                                       sticky="w", padx=12, pady=(2, 0))
+        # 0.48.12 : grands caractères (tout grandit : textes, boutons, listes)
+        lab(10, "Taille de l'affichage")
+        sizes = [(1.0, tr("Normale")), (1.15, tr("Grande (115 %)")), (1.3, tr("Très grande (130 %)"))]
+        cur = float(c.get("ui_scale") or 1.0)
+        self.v_uiscale = ctk.StringVar(value=min(sizes, key=lambda z: abs(z[0] - cur))[1])
+        ctk.CTkOptionMenu(g, values=[z[1] for z in sizes], variable=self.v_uiscale, width=170,
+                          command=lambda v: self._look_changed(
+                              ui_scale=next(z[0] for z in sizes if z[1] == v))).grid(
+            row=10, column=1, sticky="w", padx=12, pady=(10, 0))
+        ctk.CTkLabel(g, text=tr("Pour mieux lire : textes, boutons et listes grandissent. Agrandissez aussi la "
+                                "fenêtre (ou plein écran)."),
+                     text_color=C_MUTED, font=ctk.CTkFont(size=11)).grid(row=11, column=1, columnspan=2,
                                                                        sticky="w", padx=12, pady=(2, 0))
         self._look_show()
         return lk
@@ -7059,7 +7089,7 @@ class App(ctk.CTk):
             if self.cmp is not None:
                 self.pmain.forget(self.cmp)
                 self._stp.pack_forget()
-                self.pleft.add(self._stp, minsize=110, height=LAYOUT0["stations"], stretch="never")
+                self.pleft.add(self._stp, minsize=S(110), height=S(LAYOUT0["stations"]), stretch="never")
                 self._stp.lift()
             self.pmain.add(self._right, minsize=520, stretch="always")
             self.btn_compact.pack(side="right", padx=(6, 12), before=self.pill_srv)
@@ -7088,7 +7118,7 @@ class App(ctk.CTk):
     def _place_compact(self):
         try:
             self.update_idletasks()
-            self.pmain.sash_place(0, 345, 0)
+            self.pmain.sash_place(0, S(345), 0)
             self.update_idletasks()
             h = self.cmp_pw.winfo_height()
             self.cmp_pw.sash_place(0, 0, max(150, min(h - 120, int(self.conf.get("cmp_split", 300)))))
@@ -7201,31 +7231,50 @@ class App(ctk.CTk):
             x = self.pmain.sash_coord(0)[0]
             y = self.pleft.sash_coord(0)[1]
             lx = self.plists.sash_coord(0)[0]
-            self.conf["layout"] = {"main": int(x), "stations": int(self.pleft.winfo_height() - y),
+            self.conf["layout"] = {"main": int(x / UI_S), "stations": int((self.pleft.winfo_height() - y) / UI_S),
                                    "lists": round(lx / max(1, self.plists.winfo_width()), 3),
-                                   "rx": int(self.ptop.sash_coord(0)[1])}
+                                   "rx": int(self.ptop.sash_coord(0)[1] / UI_S)}   # 0.48.12 : sans l'agrandissement
         except (tk.TclError, IndexError):
+            pass
+
+    def _rx_fit(self):
+        """La fenêtre Réception garde au moins sa hauteur utile (agrandissement compris)."""
+        try:
+            self.update_idletasks()
+            need = max(self.rx_h0, max(c.winfo_reqheight() for c in self._rxp.winfo_children()))
+            if self.ptop.sash_coord(0)[1] < need:
+                self.rx_h0 = need
+                self.ptop.paneconfigure(self._rxp, minsize=need)
+                self._restore_layout()
+        except (tk.TclError, ValueError, AttributeError, IndexError):
             pass
 
     def _restore_layout(self, lay=None):
         lay = lay or self.conf.get("layout") or LAYOUT0
         try:
             self.update_idletasks()
-            x = max(300, min(560, int(lay.get("main", LAYOUT0["main"]))))
+            x = max(S(300), min(S(560), S(int(lay.get("main", LAYOUT0["main"])))))
             self.pmain.sash_place(0, x, 0)
             self.update_idletasks()
             th = self.ptop.winfo_height()
-            rh = int(lay.get("rx") or 0)            # 0.35 : hauteur de la fenêtre Réception
+            try:                                  # 0.48.12 : hauteur réelle (agrandissement compris)
+                need = max(c.winfo_reqheight() + c.winfo_y() for c in self._rxp.winfo_children())
+                if need > self.rx_h0:
+                    self.rx_h0 = need
+                    self.ptop.paneconfigure(self._rxp, minsize=need)
+            except (tk.TclError, ValueError, AttributeError):
+                pass
+            rh = S(int(lay.get("rx") or 0))         # 0.35 : hauteur de la fenêtre Réception
             rh = max(self.rx_h0, min(th - 360, rh)) if rh else self.rx_h0
             self.ptop.sash_place(0, 0, rh)
             self.update_idletasks()
             hh = self.pleft.winfo_height()
-            sh = max(110, min(hh - 110, int(lay.get("stations", LAYOUT0["stations"]))))
+            sh = max(S(110), min(hh - S(110), S(int(lay.get("stations", LAYOUT0["stations"])))))
             self.pleft.sash_place(0, 0, hh - sh)
             self.update_idletasks()
             lw = self.plists.winfo_width()
             part = max(0.2, min(0.8, float(lay.get("lists", LAYOUT0["lists"]))))
-            self.plists.sash_place(0, max(80, min(lw - 80, int(lw * part))), 0)
+            self.plists.sash_place(0, max(S(80), min(lw - S(80), int(lw * part))), 0)
         except (tk.TclError, ValueError, TypeError):
             pass
 

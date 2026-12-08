@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.12 — grands caractères
+- Réglages → Apparence → « Taille de l'affichage » : Normale, Grande (115 %) ou Très grande (130 %).
+  Textes, boutons, onglets et listes grandissent ; la colonne de gauche et la fenêtre Réception
+  suivent. Conseil : agrandir aussi la fenêtre (ou plein écran).
+
 ## Version 0.48.11 — choisir son hébergeur dans une liste
 - Serveur hybride et assistant : liste « Mon hébergeur » (QSL.net, Free Pages Perso, hébergement
   cPanel, OVH, InfinityFree, Autre). TxPix remplit le serveur FTP, le dossier et le lien public :

@@ -800,6 +800,8 @@ def build(lang):
     s += B(T(["<b>Apparence</b> (Réglages) : police, taille, gras, couleur du texte, ambiances d'HFImage, thème "
               "selon la saison, boutons arrondis ou en relief. TxPix se relance en 2 à 3 secondes.",
               "<b>Langues</b> : Français, English, Deutsch, Español, Italiano, chinois, Русский.",
+              "<b>Taille de l'affichage</b> (Apparence) : Normale, Grande (115 %) ou Très grande (130 %) pour mieux "
+              "lire ; textes, boutons et listes grandissent. Agrandissez aussi la fenêtre (ou plein écran).",
               "Séparateurs à faire glisser : largeur de la colonne de gauche, hauteur de la Réception, de la cascade, "
               "largeur Stations / Rx OK. « Disposition d'origine » remet tout comme au départ.",
               "Les fenêtres (carte, sites, poste…) sont gardées cachées une fois ouvertes : elles reviennent tout de "
@@ -808,6 +810,8 @@ def build(lang):
              ["<b>Appearance</b> (Settings): font, size, bold, text colour, HFImage themes, seasonal theme, rounded "
               "or raised buttons. TxPix restarts in 2 to 3 seconds.",
               "<b>Languages</b>: Français, English, Deutsch, Español, Italiano, Chinese, Русский.",
+              "<b>Display size</b> (Appearance): Normal, Large (115 %) or Very large (130 %) for easier reading; "
+              "texts, buttons and lists get bigger. Also make the window larger (or full screen).",
               "Splitters to drag: width of the left column, height of the Reception panel and of the waterfall, "
               "width Stations / Rx OK. \"Default layout\" puts everything back.",
               "Windows (map, sites, rig…) are kept hidden once opened: they come back at once. The close button asks "
