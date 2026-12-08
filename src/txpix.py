@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.8"
+VERSION = "0.48.9"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -381,6 +381,7 @@ DEFAULT_CONF = {
     "radio": dict(radio.DEFAULTS), "rig_presets": {}, "rig_preset": "",
     "hyb": {"host": "", "port": 21, "user": "", "pass": "", "dir": SUBDIR, "tls": False,
             "url": "", "keep": 10},
+    "preup": True,                        # 0.48.9 : image déposée à l'avance (liaisons lentes)
 }
 
 
@@ -986,6 +987,12 @@ class App(ctk.CTk):
         self._prep_cache = {}
         self._gif_job = None
         self.last_upload = None
+        # 0.48.9 (idée de N9LV) : dépôt de l'image à l'avance, l'émission part tout de suite
+        self._preup = None                # dernier dépôt d'avance réussi : dict
+        self._preup_busy = None           # clé (crc, taille) du dépôt d'avance en cours
+        self._preup_frac = 0.0
+        self._preup_next = None           # (data, ext) en attente pendant un dépôt
+        self._preup_after = None
         self.seen = {}
         self.snr_of = {}                  # nom de fichier -> S/N de l'annonce
         self.sent = {}                    # CRC -> nom des images que j'ai envoyées
@@ -4352,7 +4359,101 @@ class App(ctk.CTk):
         self.tx_line.configure(text="  de %s      %d × %d pixels      %s%s      annonce radio %.1f s" % (
             self.callsign() or "?", img.width, img.height, fmt_size(len(data)),
             "  (GIF animé)" if ext == "gif" and data[:3] == b"GIF" and data != self.src_bytes else "", secs))
+        self._preup_schedule(data, ext)
         self.save_conf()
+
+    # ------------------------------------------------- 0.48.9 : dépôt à l'avance
+    PREUP_DELAY_MS = 3000         # l'image ne bouge plus depuis 3 s
+    PREUP_MAX_AGE = 15 * 60       # un dépôt d'avance plus vieux est refait à l'émission
+
+    def _preup_key(self, data):
+        return zlib.crc32(data), len(data)
+
+    def _preup_cfg_key(self, cfg):
+        return cfg["host"], cfg["dir"], cfg["url"], self.callsign()
+
+    def _preup_schedule(self, data, ext):
+        """Programme le dépôt de l'image TX 3 s après son dernier changement."""
+        if self._preup_after is not None:
+            try:
+                self.after_cancel(self._preup_after)
+            except Exception:
+                pass
+            self._preup_after = None
+        if not self.conf.get("preup", True) or self.tx_busy:
+            return
+        key = self._preup_key(data)
+        p = self._preup
+        if p and p["key"] == key:
+            return                                # déjà déposée
+        lu = self.last_upload
+        if lu and (lu[2], lu[1]) == key:
+            return                                # image déjà envoyée (Renvoyer s'en sert)
+        self._preup_after = self.after(self.PREUP_DELAY_MS, lambda: self._preup_start(data, ext))
+
+    def _preup_start(self, data, ext):
+        self._preup_after = None
+        if not self.conf.get("preup", True) or self.tx_busy:
+            return
+        cfg = self.hyb_cfg()
+        call = self.callsign()
+        if not call or not cfg["host"] or not cfg["url"] or not hframe.url_fits(cfg["url"]):
+            return
+        key = self._preup_key(data)
+        if self._preup_busy is not None:          # un dépôt est en cours : celui-ci attend son tour
+            if self._preup_busy != key:
+                self._preup_next = (data, ext)
+            return
+        p = self._preup
+        if p and p["key"] == key and p["cfg"] == self._preup_cfg_key(cfg):
+            return
+        self._preup_busy = key
+        self._preup_frac = 0.0
+        threading.Thread(target=self._preup_worker, args=(data, ext, cfg, call), daemon=True,
+                         name="depot-avance").start()
+
+    def _preup_worker(self, data, ext, cfg, call):
+        ext = ext if ext in hframe.EXTS else "jpg"
+        stamp = int(time.time())
+        name = hframe.file_name(call, stamp, ext)
+        t0 = time.time()
+
+        def prog(fr):
+            self._preup_frac = fr
+        try:
+            keep = int(self.conf["hyb"].get("keep", 10) or 0)
+            hybrid.upload(cfg, name, data, progress=prog, keep=keep, call=call)
+            url, base = hybrid.verify_public(cfg, name, data)
+            self._preup = {"key": self._preup_key(data), "cfg": self._preup_cfg_key(cfg), "name": name,
+                           "base": base, "stamp": stamp, "ext": ext, "t": time.time()}
+            self.ui(self.log, tr("Image TX déposée à l'avance ({0}, {1} s) : l'émission partira tout de suite.")
+                    .format(fmt_size(len(data)), ("%.1f" % (time.time() - t0)).replace(".", ",")))
+        except Exception as e:
+            self.ui(self.log, tr("Dépôt à l'avance impossible ({0}) : l'image sera déposée à l'émission.").format(e))
+        finally:
+            self._preup_busy = None
+            nxt, self._preup_next = self._preup_next, None
+            if nxt is not None:
+                self.ui(self._preup_start, *nxt)
+
+    def _preup_ready(self, data, cfg):
+        """-> dépôt d'avance utilisable pour ces octets, en attendant la fin s'il est en cours ; ou None."""
+        if not self.conf.get("preup", True):
+            return None
+        key = self._preup_key(data)
+        while self._preup_busy == key:            # dépôt d'avance de cette image en cours : on le suit
+            if self.stop_tx_flag.is_set():
+                raise _TxStopped()
+            fr = self._preup_frac
+            self.ui(self.tx_bar.set, fr)
+            self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr))
+            self.ui(self._tx_btn_phase, tr("■ Dépôt {0} %").format("%.0f" % (100 * fr)), "upload")
+            time.sleep(0.2)
+        p = self._preup
+        if p and p["key"] == key and p["cfg"] == self._preup_cfg_key(cfg) \
+                and time.time() - p["t"] < self.PREUP_MAX_AGE:
+            return p
+        return None
 
     # --------------------------------------------------------- serveur FTP
     def hyb_cfg(self):
@@ -4661,6 +4762,16 @@ class App(ctk.CTk):
                 b.configure(command=self.send, **look)
             b.configure(state="normal")
 
+    def _tx_btn_phase(self, text, kind):
+        """0.48.9 : le bouton ■ ARRÊTER montre où en est l'envoi (dépôt, attente, émission)."""
+        if not self.tx_busy:
+            return
+        col = {"upload": ("#d08a00", "#e8a317"), "wait": ("#6d4c9f", "#8e6cc4"),
+               "air": ("#c62828", "#e53935")}[kind]
+        b = self.btn_tx
+        if b.cget("text") != text:
+            b.configure(text=text, fg_color=col, hover_color=col)
+
     def send(self):
         if self.tx_busy:
             self.stop_tx()
@@ -4720,6 +4831,16 @@ class App(ctk.CTk):
             raise RuntimeError("lien public du dossier trop long pour la trame radio "
                                "(%d caractères au plus) : raccourcir le dossier" % hframe.URL_MAX)
         ext = ext if ext in hframe.EXTS else "jpg"
+        if self._preup_after is not None:         # 0.48.9 : plus de dépôt d'avance programmé
+            self.ui(self._preup_cancel)
+        pre = self._preup_ready(data, cfg)
+        if pre is not None:
+            self.ui(self.log, tr("Image déjà déposée à l'avance : émission immédiate."))
+            self.ui(self.tx_bar.set, 1)
+            self.ui(self.cell[("tx", "xfer")].configure, text="100 %")
+            self._preup = None
+            self._sent_done(pre["base"], data, pre["stamp"], pre["ext"], pre["name"], call)
+            return
         stamp = int(time.time())
         name = hframe.file_name(call, stamp, ext)
         self.ui(self.set_status, "Envoi de l'image sur %s…" % cfg["host"])
@@ -4729,11 +4850,13 @@ class App(ctk.CTk):
                 raise _TxStopped()
             self.ui(self.tx_bar.set, fr)
             self.ui(self.cell[("tx", "xfer")].configure, text="%.0f %%" % (100 * fr))
+            self.ui(self._tx_btn_phase, tr("■ Dépôt {0} %").format("%.0f" % (100 * fr)), "upload")
         keep = int(self.conf["hyb"].get("keep", 10) or 0)
         t0 = time.time()
         hybrid.upload(cfg, name, data, progress=prog, keep=keep, call=call)
         t1 = time.time()
         self.ui(self.set_status, "Vérification du lien public…")
+        self.ui(self._tx_btn_phase, tr("■ Vérification"), "upload")
         if self.stop_tx_flag.is_set():
             raise _TxStopped()
         url, base = hybrid.verify_public(cfg, name, data)
@@ -4742,6 +4865,18 @@ class App(ctk.CTk):
         self.ui(self.log, "Hybride : image en ligne et vérifiée : %s" % url)
         self.ui(self.log, tr("Votre image déposée en {0} s, lien vérifié en {1} s").format(
             ("%.1f" % (t1 - t0)).replace(".", ","), ("%.1f" % (time.time() - t1)).replace(".", ",")))
+        self._sent_done(base, data, stamp, ext, name, call)
+
+    def _preup_cancel(self):
+        if self._preup_after is not None:
+            try:
+                self.after_cancel(self._preup_after)
+            except Exception:
+                pass
+            self._preup_after = None
+
+    def _sent_done(self, base, data, stamp, ext, name, call):
+        """Image en ligne et vérifiée : on la retient, puis l'annonce part."""
         self.last_upload = (base, len(data), zlib.crc32(data), stamp, ext)
         self.sent[zlib.crc32(data)] = name
         self.last_sent_crc = zlib.crc32(data)        # 0.43 : carte « Dernière image »
@@ -4837,6 +4972,7 @@ class App(ctk.CTk):
                 if why != said:
                     self.ui(self.log, tr("Fréquence occupée ({0}) : émission en attente ({1}).").format(why, tr(what)))
                     said = why
+                self.ui(self._tx_btn_phase, tr("■ Fréquence occupée"), "wait")
                 self.ui(self.set_status, tr("Fréquence occupée ({0}) : en attente {1} s…").format(
                     why, int(now - t0)))
             time.sleep(0.25)
@@ -4881,6 +5017,7 @@ class App(ctk.CTk):
         dur = len(sig) / FS_CARD
         self.rx_pause = True
         self.ui(self.set_status, "ÉMISSION : %s (%.1f s)…" % (what, dur))
+        self.ui(self._tx_btn_phase, tr("■ EN ÉMISSION"), "air")
         self.ui(self.log, "Émission : %s, %.1f s, PTT %s" % (what, dur, method))
         try:
             ptt.tx()
@@ -7189,6 +7326,9 @@ class ServerDialog(ctk.CTkToplevel):
                          show="•" if key == "pass" else "").grid(row=r, column=1, sticky="w", padx=12, pady=4)
         ctk.CTkCheckBox(g, text="FTPS (chiffré)", variable=self.v_tls).grid(row=len(rows), column=1,
                                                                             sticky="w", padx=12, pady=6)
+        self.v_preup = tk.BooleanVar(value=bool(app.conf.get("preup", True)))     # 0.48.9
+        ctk.CTkCheckBox(g, text=tr("Déposer l'image à l'avance (émission immédiate)"),
+                        variable=self.v_preup).grid(row=len(rows) + 1, column=1, sticky="w", padx=12, pady=(0, 6))
         ctk.CTkLabel(c, text=tr("Dossier conseillé : « {0} ». Si vous choisissez le dossier d'HFImage, les images\n"
                                 "vont dans son sous-dossier « {1} » : celles d'HFImage ne sont jamais effacées.\n"
                                 "Le lien public doit être l'adresse web de ce dossier, assez courte pour la trame\n"
@@ -7220,6 +7360,7 @@ class ServerDialog(ctk.CTkToplevel):
         except ValueError:
             messagebox.showerror("TxPix", "Port et nombre d'images : des nombres.", parent=self)
             return
+        self.app.conf["preup"] = bool(self.v_preup.get())
         self.app.save_conf()
         self.app._update_pills()
         self.app.log("Serveur hybride : %s" % self.app.conf["hyb"]["host"])

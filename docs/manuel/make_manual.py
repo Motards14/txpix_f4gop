@@ -553,6 +553,16 @@ def build(lang):
               "TxPix uploads the picture to your server, checks its public link, then sends the GMSK frame (6.5 s). "
               "The event log follows each step. The <b>Rx OK</b> list starts again from zero: it shows who received "
               "this picture."]))
+    s.append(P(T("<b>Émission immédiate</b> : 3 s après la dernière modification de l'image, TxPix la dépose déjà sur "
+                 "le serveur ; au clic sur ÉMISSION, l'annonce part tout de suite. Le bouton montre où en est l'envoi : "
+                 "« ■ Dépôt 40 % », « ■ Vérification », « ■ Fréquence occupée », « ■ EN ÉMISSION ». Avec une liaison "
+                 "Internet lente, choisissez aussi une taille de 800 ou 1024 px : le fichier est 2 à 4 fois plus petit. "
+                 "Case « Déposer l'image à l'avance » dans Serveur hybride.",
+                 "<b>Instant transmission</b>: 3 s after the last change to the picture, TxPix already uploads it to "
+                 "the server; when you click TRANSMIT, the announcement goes out at once. The button shows how far the "
+                 "sending has got: \"■ Upload 40 %\", \"■ Checking\", \"■ Frequency busy\", \"■ ON AIR\". With a slow "
+                 "Internet link, also choose a size of 800 or 1024 px: the file is 2 to 4 times smaller. \"Upload the "
+                 "picture in advance\" box in Hybrid server.")))
     s.append(P(T("Clic droit sur l'image TX → <b>Copier l'image TX (Ctrl+C)</b> : l'image décorée, telle qu'elle partira, "
                  "se colle dans un autre programme.",
                  "Right-click the TX picture → <b>Copy the TX image (Ctrl+C)</b>: the decorated picture, as it will go "

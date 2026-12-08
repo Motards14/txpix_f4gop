@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.9 — émission immédiate, même avec une liaison lente
+- L'image TX est déposée sur le serveur à l'avance, 3 s après sa dernière modification : au clic
+  sur ÉMISSION, l'annonce part tout de suite (idée de N9LV, pour les liaisons Internet lentes).
+  Case « Déposer l'image à l'avance (émission immédiate) » dans Serveur hybride (cochée d'office).
+- Le bouton montre où en est l'envoi : « ■ Dépôt 40 % », « ■ Vérification », « ■ Fréquence
+  occupée », « ■ EN ÉMISSION ». Un clic l'arrête toujours.
+
 ## Version 0.48.8 — les nouveautés avant la mise à jour
 - « Mettre à jour » montre d'abord les nouveautés de la version proposée et de celle d'avant ;
   « Mettre à jour » dans cette fenêtre lance la mise à jour, « Plus tard » la referme (comme HFImage).
