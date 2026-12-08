@@ -325,8 +325,10 @@ class SetupWizard(ctk.CTkToplevel):
                    (("host", ""), ("port", 21), ("user", ""), ("dir", "txpix"), ("url", ""))}
         self.sv["pass"] = tk.StringVar(value=hybrid.unprotect(h.get("pass", "")))
         self.sv_tls = tk.BooleanVar(value=bool(h.get("tls")))
+        import hosts                              # 0.48.11 : fiches d'hébergeurs
+        hosts.picker(self.body, self.sv, width=300).pack(fill="x", padx=16, pady=(10, 0))
         g = ctk.CTkFrame(self.body, fg_color="transparent")
-        g.pack(fill="x", pady=(10, 0))
+        g.pack(fill="x", pady=(2, 0))
         for r, (lab, k, w) in enumerate((("Serveur FTP", "host", 280), ("Port", "port", 70),
                                          ("Identifiant", "user", 200), ("Mot de passe", "pass", 200),
                                          ("Dossier sur le serveur", "dir", 200),

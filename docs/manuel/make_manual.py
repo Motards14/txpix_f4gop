@@ -348,6 +348,14 @@ def build(lang):
                  "To send pictures you need <b>web space</b> where TxPix uploads the picture by FTP, and the <b>public "
                  "web address</b> of that same folder, from which the other stations download it. To receive only, no "
                  "hosting is needed.")))
+    s.append(P(T("Le plus simple : dans Serveur hybride (ou l'étape 4 de l'assistant), choisissez <b>Mon hébergeur</b> "
+                 "dans la liste (QSL.net, Free Pages Perso, hébergement cPanel, OVH…), puis tapez votre identifiant "
+                 "(et l'adresse de votre site si TxPix la demande) : le serveur FTP, le dossier et le lien public se "
+                 "remplissent seuls. Il ne reste que le mot de passe.",
+                 "The simplest way: in Hybrid server (or step 4 of the wizard), choose <b>My hosting</b> in the list "
+                 "(QSL.net, Free Pages Perso, cPanel hosting, OVH…), then type your login (and your site address if "
+                 "TxPix asks for it): the FTP server, folder and public link fill in by themselves. Only the password "
+                 "is left.")))
     s.append(P(T("Ce que l'hébergement doit offrir", "What the hosting must offer"), "h2"))
     s += B(T(["Un accès <b>FTP</b> (port 21) ou <b>FTP sécurisé (TLS)</b> en écriture. Le SFTP (SSH) n'est pas pris en charge.",
               "Une adresse web (http ou https) qui montre les fichiers déposés, sans page de connexion.",
@@ -376,6 +384,11 @@ def build(lang):
                     [T("Hébergement web payant", "Paid web hosting"), T("quelques euros par mois", "a few euros a month"),
                      T("toute offre « hébergement web » avec FTP ; un nom de domaine court donne un lien court.",
                        "any \"web hosting\" plan with FTP; a short domain name gives a short link.")],
+                    ["InfinityFree", T("gratuit", "free"),
+                     T("<b>déconseillé</b> : sa protection anti-robots empêche les autres TxPix de télécharger vos "
+                       "images (seuls les navigateurs passent). Même chose pour les hébergeurs gratuits du même genre.",
+                       "<b>not recommended</b>: its anti-bot protection stops other TxPix stations from downloading "
+                       "your pictures (only web browsers get through). Same for similar free hosts.")],
                     [T("Votre propre serveur", "Your own server"), "—",
                      T("NAS ou PC allumé en permanence, avec serveur FTP et web joignables depuis Internet "
                        "(adresse publique, ports ouverts).",

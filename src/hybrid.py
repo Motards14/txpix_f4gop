@@ -381,6 +381,10 @@ def download(url: str, size: int, crc: int, timeout=20, from_air=False) -> bytes
         raise RuntimeError(f"téléchargement impossible : {getattr(e, 'reason', e)}") from e
     if len(data) != size:
         head = data[:600].lower()
+        if b"aes.js" in data[:4000].lower() or b"__test=" in data[:4000].lower():    # 0.48.11
+            raise RuntimeError("l'hébergeur répond par une page anti-robots (InfinityFree et autres hébergeurs "
+                               "gratuits de ce genre) : les autres stations ne pourront pas télécharger vos "
+                               "images. Il faut un autre hébergeur (QSL.net, Free, hébergement payant…)")
         if b"<html" in head or b"<!doctype" in head or b"<head" in head:
             raise RuntimeError("le serveur renvoie une page web (erreur 404 ?) au lieu de l'image : "
                                "fichier absent à ce lien")

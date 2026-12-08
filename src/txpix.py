@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.10"
+VERSION = "0.48.11"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -7343,6 +7343,8 @@ class ServerDialog(ctk.CTkToplevel):
         self.v_tls = tk.BooleanVar(value=bool(h.get("tls")))
         c = card(self, "Serveur hybride (FTP)", C_ACCENT)
         c.pack(padx=14, pady=14, fill="both")
+        import hosts                              # 0.48.11 : fiches d'hébergeurs
+        hosts.picker(c, self.v, width=330).pack(padx=14, pady=(8, 0), anchor="w")
         g = ctk.CTkFrame(c, fg_color="transparent")
         g.pack(padx=14, pady=8)
         rows = [("Serveur FTP", "host", 280), ("Port", "port", 70), ("Identifiant", "user", 200),

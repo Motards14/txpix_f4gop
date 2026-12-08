@@ -168,6 +168,16 @@ class TestChaineHybride(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             hybrid.download(self.cfg["url"] + "absente.jpg", len(data), zlib.crc32(data))
 
+    def test_hebergeur_anti_robots(self):
+        """InfinityFree & co : page JavaScript au lieu de l'image -> message clair."""
+        os.makedirs(os.path.join(self.dir, "txpix"), exist_ok=True)
+        page = b'<html><body><script src="/aes.js"></script><script>document.cookie="__test=abc"</script></body></html>'
+        with open(os.path.join(self.dir, "txpix", "F4GOP_20261208_120000.jpg"), "wb") as fh:
+            fh.write(page)
+        with self.assertRaises(RuntimeError) as e:
+            hybrid.download(self.cfg["url"] + "F4GOP_20261208_120000.jpg", 5000, 1)
+        self.assertIn("anti-robots", str(e.exception))
+
     def test_depot_refuse_par_le_serveur(self):
         self.srv.ftp.refuse_stor = True
         t0 = time.time()
@@ -175,6 +185,23 @@ class TestChaineHybride(unittest.TestCase):
             hybrid.upload(self.cfg, "F4GOP_20261208_120000.jpg", b"abc")
         self.assertIn("envoi FTP impossible", str(e.exception))
         self.assertLess(time.time() - t0, 10)                                   # pas de nouvel essai inutile
+
+
+class TestHebergeurs(unittest.TestCase):
+    def test_fiches(self):
+        import hosts
+        self.assertEqual(hosts.fill("QSL.net", "F4GOP"),
+                         {"host": "ftp.qsl.net", "dir": "txpix", "url": "https://www.qsl.net/f4gop/txpix/"})
+        r = hosts.fill(hosts.PRESETS[2]["name"], "u", "https://www.F4GOP.fr/")
+        self.assertEqual((r["host"], r["dir"], r["url"]),
+                         ("ftp.f4gop.fr", "public_html/txpix", "https://www.f4gop.fr/txpix/"))
+        self.assertEqual(hosts.fill("QSL.net", "f4gop", "", "hfimage")["url"], "https://www.qsl.net/f4gop/hfimage/")
+        self.assertIsNone(hosts.fill("OVH (hébergement web)", "x", "f4gop.fr")["host"])
+        self.assertEqual(hosts.guess("ftp.qsl.net"), "QSL.net")
+        self.assertEqual(hosts.guess("ftp.example.com"), hosts.OTHER)
+        for p in hosts.PRESETS:                       # chaque lien tient dans la trame radio
+            r = hosts.fill(p["name"], "f4gop", "f4gop-radio.fr")
+            self.assertTrue(hframe.url_fits(r["url"]), r["url"])
 
 
 class TestRapport(unittest.TestCase):

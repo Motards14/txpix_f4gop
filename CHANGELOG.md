@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.11 — choisir son hébergeur dans une liste
+- Serveur hybride et assistant : liste « Mon hébergeur » (QSL.net, Free Pages Perso, hébergement
+  cPanel, OVH, InfinityFree, Autre). TxPix remplit le serveur FTP, le dossier et le lien public :
+  il ne reste que l'identifiant et le mot de passe.
+- Les hébergeurs gratuits avec protection anti-robots (InfinityFree…) sont reconnus : « Tester le
+  serveur » explique que les autres stations ne pourraient pas télécharger les images.
+
 ## Version 0.48.10 — rapport pour F4GOP en un clic
 - ⚙ → « Préparer un rapport pour F4GOP… » : un seul fichier zip dans Documents, avec le résumé du
   PC (Windows, écran, cartes son, poste, serveur), les réglages SANS aucun mot de passe et les
