@@ -7,3 +7,4 @@ paho-mqtt==2.1.0
 certifi
 customtkinter
 comtypes ; sys_platform == "win32"
+opencv-python-headless   # webcam (facultatif)

@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.47.11"
+VERSION = "0.48"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1873,6 +1873,9 @@ class App(ctk.CTk):
         self.lb_file = ctk.CTkLabel(r, text="aucune image", text_color=C_MUTED,
                                     font=ctk.CTkFont(size=10), anchor="w", height=18)
         self.lb_file.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(r, text="📷", width=26, height=20, corner_radius=5, fg_color=C_CARD2, text_color=C_TEXT,
+                      hover_color=C_BORDER, font=ctk.CTkFont(size=12),
+                      command=self.open_webcam).pack(side="right", padx=(4, 0))     # 0.48 : webcam
         self.v_size = ctk.StringVar(value=self.conf.get("size", "1280 px"))
         ctk.CTkOptionMenu(r, values=SIZES, variable=self.v_size, width=84, height=20, corner_radius=5,
                           font=ctk.CTkFont(size=10), dropdown_font=ctk.CTkFont(size=11),
@@ -3690,6 +3693,17 @@ class App(ctk.CTk):
             self.log("Réglages non enregistrés : %s" % e)
 
     # -------------------------------------------------------- image à envoyer
+    def open_webcam(self):
+        """0.48 : photo avec la webcam -> onglet TX (OpenCV chargé seulement ici)."""
+        w = getattr(self, "_webcam", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        if self.tx_busy:
+            return
+        import webcam
+        self._webcam = webcam.WebcamWindow(self, TX_DIR)
+
     def choose_image(self):
         p = filedialog.askopenfilename(title="Choisir une image", filetypes=[
             ("Images", "*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff"), ("Tous", "*.*")])
@@ -6607,6 +6621,7 @@ class App(ctk.CTk):
         st = "disabled" if self.tx_busy else "normal"
         m.add_command(label=tr("Coller l'image (Ctrl+V)"), command=self.paste_image, state=st)
         m.add_command(label=tr("Ouvrir une image…"), command=self.choose_image, state=st)
+        m.add_command(label=tr("Photo avec la webcam…"), command=self.open_webcam, state=st)     # 0.48
         if self.src_img is not None:
             m.add_command(label=tr("Copier l'image TX"), command=self.copy_tx_image)           # 0.47.8
             m.add_separator()

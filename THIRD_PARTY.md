@@ -8,6 +8,7 @@
 | [NumPy](https://numpy.org/) | BSD | modem GMSK, filtres |
 | [Pillow](https://python-pillow.org/) | MIT-CMU | images |
 | [python-sounddevice](https://github.com/spatialaudio/python-sounddevice) / PortAudio | MIT | carte son |
+| [OpenCV](https://opencv.org/) (opencv-python-headless) | Apache 2.0 | webcam (photo à envoyer) |
 | [pySerial](https://github.com/pyserial/pyserial) | BSD | CAT / PTT |
 | [certifi](https://github.com/certifi/python-certifi) | MPL 2.0 | certificats HTTPS |
 | [comtypes](https://github.com/enthought/comtypes) (Windows) | MIT | OmniRig |

@@ -12,3 +12,4 @@ comtypes==1.4.8
 pyinstaller==5.13.2
 pyinstaller-hooks-contrib==2024.8
 pefile==2024.8.26
+opencv-python-headless==4.5.5.64

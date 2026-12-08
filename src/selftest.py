@@ -79,7 +79,16 @@ def run(path):
     step("Carte son", portaudio)
     step("Images", images)
     step("Interface", interface)
+    def webcam_ok():                     # 0.48 : OpenCV embarqué (webcam)
+        import cv2
+        import numpy as np
+        im = cv2.resize(np.zeros((72, 128, 3), np.uint8), (64, 36), interpolation=cv2.INTER_AREA)
+        if im.shape != (36, 64, 3):
+            raise RuntimeError("cv2.resize")
+        return "OpenCV %s" % cv2.__version__
+
     step("SSL", ssl_ok)
+    step("Webcam", webcam_ok)
     lines.append("RÉSULTAT : %s" % ("OK" if ok else "ÉCHEC"))
     with open(path, "w", encoding="utf-8") as f:
         f.write("TxPix F4GOP - autotest (%s)\n" % sys.platform + "\n".join(lines) + "\n")

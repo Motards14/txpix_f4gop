@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48 — photo avec la webcam
+- Bouton 📷 (à côté de la taille de l'image) et « Photo avec la webcam… » dans le clic droit de
+  l'image TX : aperçu en direct (effet miroir au choix), compte à rebours de 3 s, « Prendre la
+  photo », « Reprendre », « Utiliser cette photo » (enregistrée dans le dossier TX et mise dans
+  l'onglet TX). Choix de la caméra et de la résolution, retenus.
+- OpenCV (bibliothèque de la caméra) n'est chargé qu'à l'ouverture de la fenêtre : démarrage
+  inchangé ; l'aperçu est préparé dans une tâche à part et se met en pause pendant une émission.
+
 ## Version 0.47.11 — retirer une image, ID dans la cascade
 - Clic droit sur l'image RX : « Retirer de l'écran » (l'image disparaît de l'onglet RX, de la
   vignette et du mode réduit, le fichier reste) et « Supprimer l'image… » (demande de W0TTP).
