@@ -64,7 +64,9 @@ def between(secs, old, new):
 
 
 class NewsWindow(ctk.CTkToplevel):
-    def __init__(self, app, old, new, lang_code="fr", last_only=False):
+    def __init__(self, app, old, new, lang_code="fr", last_only=False, text=None, on_update=None):
+        """text : CHANGELOG à montrer (sinon celui du programme) ; on_update : fenêtre AVANT la
+        mise à jour (boutons « Mettre à jour » / « Plus tard »), comme HFImage."""
         super().__init__(app, fg_color=C_BG)
         self.app = app
         self.transient(app)
@@ -73,10 +75,13 @@ class NewsWindow(ctk.CTkToplevel):
         p = changelog_path()
         # F4GOP : la mise à jour en cours et celle d'avant, c'est tout
         try:
-            with open(p, encoding="utf-8") as f:
-                allsecs = sections(f.read()) if p else []
+            if text is None:
+                with open(p, encoding="utf-8") as f:
+                    text = f.read() if p else ""
+            allsecs = sections(text)
         except (OSError, TypeError):
             allsecs = []
+        self.on_update = on_update
         i = next((k for k, sec in enumerate(allsecs) if _vt(sec[0]) <= _vt(new)), 0)
         secs = allsecs[i:i + MAX_SECTIONS]
         self.secs = secs
@@ -95,7 +100,8 @@ class NewsWindow(ctk.CTkToplevel):
             pass
         t = ctk.CTkFrame(head, fg_color="transparent")
         t.pack(side="left", fill="x", expand=True, pady=10)
-        ctk.CTkLabel(t, text=tr("TxPix a été mis à jour"), font=ctk.CTkFont(size=18, weight="bold"),
+        ctk.CTkLabel(t, text=tr("Nouvelle version de TxPix") if on_update else tr("TxPix a été mis à jour"),
+                     font=ctk.CTkFont(size=18, weight="bold"),
                      text_color=C_TEXT, anchor="w").pack(fill="x")
         sub = new
         ctk.CTkLabel(t, text=tr("Version {0}").format(sub), text_color=C_ACCENT, anchor="w",
@@ -113,12 +119,24 @@ class NewsWindow(ctk.CTkToplevel):
 
         b = ctk.CTkFrame(self, fg_color="transparent")
         b.pack(fill="x", padx=14, pady=(4, 14))
-        ctk.CTkButton(b, text=tr("Fermer"), width=120, command=self.destroy).pack(side="right")
+        if on_update:                              # 0.48.8 : avant la mise à jour
+            ctk.CTkButton(b, text="⬇  " + tr("Mettre à jour"), width=170,
+                          font=ctk.CTkFont(size=13, weight="bold"), command=self._ok).pack(side="right")
+            ctk.CTkButton(b, text=tr("Plus tard"), width=110, fg_color=C_CARD2, text_color=C_TEXT,
+                          hover_color=C_BORDER, command=self.destroy).pack(side="right", padx=8)
+        else:
+            ctk.CTkButton(b, text=tr("Fermer"), width=120, command=self.destroy).pack(side="right")
         ctk.CTkButton(b, text=tr("Page GitHub"), width=130, fg_color=C_CARD2, text_color=C_TEXT,
                       hover_color=C_BORDER, command=self._github).pack(side="left")
         if lang_code != "fr" and secs:
             self._translate(lang_code)
         self.after(150, self.lift)
+
+    def _ok(self):
+        cb = self.on_update
+        self.destroy()
+        if cb:
+            cb()
 
     def _c(self, c):
         return c[1] if ctk.get_appearance_mode() == "Dark" else c[0]
@@ -168,5 +186,5 @@ class NewsWindow(ctk.CTkToplevel):
         threading.Thread(target=work, daemon=True, name="nouveautés").start()
 
 
-def show(app, old, new, lang_code="fr", last_only=False):
-    return NewsWindow(app, old, new, lang_code, last_only)
+def show(app, old, new, lang_code="fr", last_only=False, text=None, on_update=None):
+    return NewsWindow(app, old, new, lang_code, last_only, text, on_update)

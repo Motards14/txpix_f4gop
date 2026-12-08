@@ -117,6 +117,23 @@ def _check_api(timeout):
     return info
 
 
+def fetch_changelog(version, timeout=8):
+    """0.48.8 : CHANGELOG.md de la version annoncée (texte), pour montrer les nouveautés AVANT la
+    mise à jour. Lu sur GitHub (étiquette vX.Y de la version, sinon la branche principale)."""
+    import netssl
+    for ref in ("v" + version, "main"):
+        url = "https://raw.githubusercontent.com/%s/%s/CHANGELOG.md" % (REPO, urllib.parse.quote(ref))
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]})
+            with urllib.request.urlopen(req, timeout=timeout, context=netssl.context()) as r:
+                txt = r.read(2_000_000).decode("utf-8", "replace")
+            if "## Version" in txt:
+                return txt
+        except Exception:
+            continue
+    return None
+
+
 def check_page(timeout=10):
     """Secours sans l'API : …/releases/latest renvoie vers …/releases/tag/vX.YY."""
     op = urllib.request.build_opener()

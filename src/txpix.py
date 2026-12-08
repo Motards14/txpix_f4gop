@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.7"
+VERSION = "0.48.8"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3312,10 +3312,12 @@ class App(ctk.CTk):
                                        self._close_banner())).pack(side="right", padx=4)
         ctk.CTkButton(b, text="Nouveautés", width=100, height=26, fg_color="transparent", hover_color=C_TX_H,
                       text_color="white", border_width=1, border_color="white",
-                      command=self._show_notes).pack(side="right", padx=4)
+                      command=self._update_news).pack(side="right", padx=4)
+        # 0.48.8 (F4GOP) : « Mettre à jour » montre d'abord les nouveautés ; « Mettre à jour » dans
+        # cette fenêtre lance la mise à jour (comme HFImage)
         self.btn_upd = ctk.CTkButton(b, text="⬇  Mettre à jour", width=140, height=26, fg_color="white",
                                      text_color=C_TX, hover_color="#e8e8e8",
-                                     font=ctk.CTkFont(weight="bold"), command=self._do_update)
+                                     font=ctk.CTkFont(weight="bold"), command=self._update_news)
         self.btn_upd.pack(side="right", padx=4)
         self.log(tr("Nouvelle version de TxPix : {0} (vous avez la {1})").format(info["version"], VERSION))
 
@@ -3324,17 +3326,40 @@ class App(ctk.CTk):
         prev = self.conf.get("seen_version")
         self.conf["seen_version"] = VERSION
         self.save_conf()
-        if prev and prev != VERSION and updater.newer(VERSION, prev):
-            self.show_news(prev)
-        elif not prev and self.conf.get("wizard_done"):   # déjà installé avant la 0.48.7 : la dernière seule
-            self.show_news(None, last_only=True)
-
+        # 0.48.8 (F4GOP) : les nouveautés se voient AVANT la mise à jour (bouton « Mettre à jour »),
+        # plus après
     def show_news(self, since=None, last_only=False):
         import news
         try:
             news.show(self, since, VERSION, i18n.get_lang(), last_only)
         except Exception as e:
             self.log("Nouveautés : %s" % e)
+
+    def _update_news(self):
+        """0.48.8 : nouveautés de la version annoncée (et de celle d'avant), puis mise à jour sur « OK »."""
+        info = getattr(self, "upd_info", None) or {}
+        ver = info.get("version")
+        if not ver:
+            return self._do_update()
+        if getattr(self, "_news_busy", False):
+            return
+        self._news_busy = True
+        self.set_status(tr("Lecture des nouveautés…"))
+
+        def work():
+            txt = updater.fetch_changelog(ver)
+            if not txt:                           # secours : les notes de la version (GitHub)
+                notes = (info.get("notes") or "").split("\n---")[0]
+                txt = "## Version %s\n%s" % (ver, "\n".join(
+                    ("- " + ln.lstrip("-* ").strip()) for ln in notes.splitlines() if ln.strip()))
+
+            def show():
+                self._news_busy = False
+                self.set_status("")
+                import news
+                news.show(self, VERSION, ver, i18n.get_lang(), text=txt, on_update=self._do_update)
+            self.ui(show)
+        threading.Thread(target=work, daemon=True, name="nouveautés").start()
 
     def _close_banner(self):
         b = getattr(self, "banner", None)

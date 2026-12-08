@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.8 — les nouveautés avant la mise à jour
+- « Mettre à jour » montre d'abord les nouveautés de la version proposée et de celle d'avant ;
+  « Mettre à jour » dans cette fenêtre lance la mise à jour, « Plus tard » la referme (comme HFImage).
+  Plus de fenêtre après la mise à jour.
+
 ## Version 0.48.7 — fenêtre « Nouveautés »
 - Au premier lancement après une mise à jour, une fenêtre montre les nouveautés de la version
   installée et de celle d'avant (comme HFImage). Elle se rouvre par ⚙ → « Nouveautés de TxPix… ».
