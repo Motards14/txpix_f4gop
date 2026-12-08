@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.6 — Sites des stations ajustable
+- « Sites des stations » : case « Ajuster à la fenêtre » (cochée par défaut) : les vignettes
+  grandissent ou rapetissent avec la fenêtre, toutes les stations restent visibles (demande de
+  F4EEH). Taille et place de la fenêtre retenues (3e écran…).
+
 ## Version 0.48.5 — glisser-déposer une image
 - Glisser une image sur l'onglet TX (ou sur l'image du mode réduit) : fichier de l'Explorateur ou
   image d'une page web (téléchargée dans le dossier TX). Cadre de couleur pendant le survol

@@ -601,6 +601,7 @@ ROWS = [
     ("Rien d'utilisable dans ce qui a été déposé.", 'Nothing usable in what was dropped.', 'Nichts Verwendbares im Abgelegten.', 'Nada utilizable en lo que se soltó.', 'Niente di utilizzabile in ciò che è stato rilasciato.', '拖放的内容中没有可用的图片。', 'В перетащенном нет ничего пригодного.'),
     ("Téléchargement de l'image déposée…", 'Downloading the dropped picture…', 'Abgelegtes Bild wird geladen…', 'Descargando la imagen soltada…', "Scaricamento dell'immagine rilasciata…", '正在下载拖入的图片…', 'Загрузка перетащенного изображения…'),
     ('Image déposée non téléchargée : {0}', 'Dropped picture not downloaded: {0}', 'Abgelegtes Bild nicht geladen: {0}', 'Imagen soltada no descargada: {0}', 'Immagine rilasciata non scaricata: {0}', '拖入的图片未能下载：{0}', 'Перетащенное изображение не загружено: {0}'),
+    ('Ajuster à la fenêtre', 'Fit to window', 'An Fenster anpassen', 'Ajustar a la ventana', 'Adatta alla finestra', '适应窗口', 'Подогнать под окно'),
     ("Fermer TxPix ?", "Close TxPix?", "TxPix schließen?", "¿Cerrar TxPix?", "Chiudere TxPix?", "关闭 TxPix？", "Закрыть TxPix?"),
     ("Émission en cours : l'arrêter et fermer TxPix ?", "Transmitting: stop and close TxPix?", "Sendung läuft: abbrechen und TxPix schließen?", "Emisión en curso: ¿detenerla y cerrar TxPix?", "Trasmissione in corso: fermarla e chiudere TxPix?", "正在发射：停止并关闭 TxPix？", "Идёт передача: остановить и закрыть TxPix?"),
     ("Demander avant de fermer", "Ask before closing", "Vor dem Schließen fragen", "Preguntar antes de cerrar", "Chiedere prima di chiudere", "关闭前询问", "Спрашивать перед закрытием"),

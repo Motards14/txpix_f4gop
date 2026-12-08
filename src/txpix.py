@@ -156,7 +156,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.5"
+VERSION = "0.48.6"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -7084,6 +7084,12 @@ class App(ctk.CTk):
         self.on_close()
 
     def on_close(self, destroy=True):
+        try:                                      # 0.48.6 : place de « Sites des stations » retenue
+            w = getattr(self, "sites_win", None)
+            if w is not None and w.winfo_exists() and not getattr(w, "_hidden", False):
+                w._save_geom()
+        except Exception:
+            pass
         self._geom_save()                         # 0.46.10 : sauf fenêtre réduite ; plein écran gardé à part
         self.stop_tx_flag.set()
         self.deco._keep_save()                    # logo et images du PC gardés pour la prochaine fois

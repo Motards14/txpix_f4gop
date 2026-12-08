@@ -104,7 +104,13 @@ class SitesWindow(tk.Toplevel):
         self.app = app
         self.title("Sites des stations")
         self.transient(app)                       # 0.46.12 : toujours devant TxPix
-        self.geometry("900x620")
+        # TxPix 0.48.6 (F4EEH) : taille et place de la fenêtre retenues (par exemple sur un 3e écran)
+        g = app.conf.get("sites_geom") or "900x620"
+        try:
+            g = app._visible_geom(g)
+        except Exception:
+            pass
+        self.geometry(g)
         self.cache = {}            # url -> {"img", "etag", "lastmod", "t", "err", "raw"}
         self.cards = []
         self._ph = []
@@ -113,9 +119,13 @@ class SitesWindow(tk.Toplevel):
         top = ttk.Frame(self, padding=(8, 6))
         top.pack(fill="x")
         self.lb = ttk.Label(top, text="")
-        self.lb.pack(side="left")
         ttk.Button(top, text="Ajouter une station…", command=self.add_site).pack(side="right")
+        # TxPix 0.48.6 (F4EEH) : vignettes ajustées à la fenêtre : toutes les stations restent visibles
+        self.v_fit = tk.BooleanVar(value=bool(app.conf.get("sites_fit", True)))
+        ttk.Checkbutton(top, text="Ajuster à la fenêtre", variable=self.v_fit,
+                        command=self._fit_changed).pack(side="right", padx=10)
         ttk.Button(top, text="Actualiser", command=lambda: self.refresh(force=True)).pack(side="right", padx=6)
+        self.lb.pack(side="left", fill="x", expand=True)   # 0.48.6 : les boutons d'abord (petite fenêtre)
         self.cv = tk.Canvas(self, bg=getattr(app, "sites_bg", "#1d2b1d"), highlightthickness=0)
         sb = ttk.Scrollbar(self, orient="vertical", command=self.cv.yview)
         self.cv.configure(yscrollcommand=sb.set)
@@ -129,6 +139,39 @@ class SitesWindow(tk.Toplevel):
         app._translate_ui(self)
         self.refresh(force=True)
         self._tick()
+
+    def _fit_changed(self):
+        self.app.conf["sites_fit"] = bool(self.v_fit.get())
+        self.redraw()
+
+    @staticmethod
+    def _best_size(n, W, H, foot, fit):
+        """Largeur de vignette (4:3) : la plus grande qui fait tenir les n stations dans W x H."""
+        if not fit or n == 0:
+            return TW
+        for tw in range(320, 63, -4):
+            th = tw * 3 // 4
+            cols = max(1, (W - 8) // (tw + 16))
+            rows = -(-n // cols)
+            if rows * (th + foot + 16) + 8 <= H:
+                return tw
+        return 64
+
+    def _thumb(self, c, tw, th):
+        """Vignette à la bonne taille, gardée en mémoire (rien n'est retéléchargé)."""
+        raw = c.get("raw")
+        if raw is None:
+            return c.get("img")
+        cache = c.setdefault("thumbs", {})
+        im = cache.get((tw, th))
+        if im is None:
+            from PIL import Image
+            im = raw.copy() if hasattr(raw, "copy") else Image.open(io.BytesIO(raw))
+            im.thumbnail((tw, th), Image.LANCZOS)
+            if len(cache) > 6:
+                cache.clear()
+            cache[(tw, th)] = im
+        return im
 
     # ------------------------------------------------------------------ données
     def stations(self):
@@ -209,7 +252,8 @@ class SitesWindow(tk.Toplevel):
                 return 0
         sts.sort(key=key)
         self.lb.configure(text=f"{len(sts)} " + tr("station(s) avec un site — relues toutes les minutes"))
-        W = max(cv.winfo_width(), TW + 20)
+        W = max(cv.winfo_width(), 100)
+        H = max(cv.winfo_height(), 100)
         # 2.61 (Keith Woodley, grandes polices sous Ubuntu) : lignes placées selon la taille réelle des
         # polices, textes coupés (« … ») à la largeur de la vignette
         import tkinter.font as tkfont
@@ -218,24 +262,33 @@ class SitesWindow(tk.Toplevel):
         fm = tkfont.nametofont("TkDefaultFont")
         lb, ls = fb.metrics("linespace"), fs.metrics("linespace")
         foot = lb + ls + 8
-        cw, ch = TW + 16, TH + foot + 16
-        cols = max(1, W // cw)
+        tw = self._best_size(len(sts), W, H, foot, self.v_fit.get())   # 0.48.6 : taille ajustée
+        th = tw * 3 // 4
+        if tw < 130:                               # petites vignettes : textes plus petits
+            fb = tkfont.Font(family="TkDefaultFont", size=8, weight="bold")
+            fs = tkfont.Font(family="TkDefaultFont", size=7)
+            lb, ls = fb.metrics("linespace"), fs.metrics("linespace")
+            foot = lb + ls + 8
+        TW_, TH_ = tw, th
+        cw, ch = TW_ + 16, TH_ + foot + 16
+        cols = max(1, (W - 8) // cw)
         self.cards = []
         for k, (call, url, online) in enumerate(sts):
             x, y = 8 + (k % cols) * cw, 8 + (k // cols) * ch
             c = self.cache.get(url) or {}
-            cv.create_rectangle(x, y, x + TW + 8, y + TH + 8 + foot, fill="#2b3d2b", outline="#5f8f5c")
-            if c.get("img") is not None:
+            cv.create_rectangle(x, y, x + TW_ + 8, y + TH_ + 8 + foot, fill="#2b3d2b", outline="#5f8f5c")
+            img = self._thumb(c, TW_, TH_) if (c.get("img") is not None or c.get("raw") is not None) else None
+            if img is not None:
                 from PIL import ImageTk
-                ph = ImageTk.PhotoImage(c["img"])
+                ph = ImageTk.PhotoImage(img)
                 self._ph.append(ph)
-                cv.create_image(x + 4 + TW // 2, y + 4 + TH // 2, image=ph)
+                cv.create_image(x + 4 + TW_ // 2, y + 4 + TH_ // 2, image=ph)
             else:
                 msg = c.get("err") or ("…" if url in self._busy or not c else tr("pas d'image"))
-                cv.create_text(x + 4 + TW // 2, y + 4 + TH // 2, text=_fit_lines(str(msg), fm, TW - 10, TH - 8),
-                               fill="#cfe8cf", width=TW - 10, font=fm)
+                cv.create_text(x + 4 + TW_ // 2, y + 4 + TH_ // 2, text=_fit_lines(str(msg), fm, TW_ - 10, TH_ - 8),
+                               fill="#cfe8cf", width=TW_ - 10, font=fm)
             label = self.app._label(call)
-            cv.create_text(x + 6, y + TH + 6, text=_fit(label, fb, TW - 4), anchor="nw",
+            cv.create_text(x + 6, y + TH_ + 6, text=_fit(label, fb, TW_ - 4), anchor="nw",
                            fill="#ffffff" if online else "#a8c8a8", font=fb)
             sub = []
             if c.get("lastmod"):
@@ -247,9 +300,9 @@ class SitesWindow(tk.Toplevel):
             dist = self.app._distance_to(call)
             if dist is not None:
                 sub.append(f"{dist:.0f} km")
-            cv.create_text(x + 6, y + TH + 6 + lb + 2, text=_fit("  ·  ".join(sub), fs, TW - 4), anchor="nw",
+            cv.create_text(x + 6, y + TH_ + 6 + lb + 2, text=_fit("  ·  ".join(sub), fs, TW_ - 4), anchor="nw",
                            fill="#cfe8cf", font=fs)
-            self.cards.append((x, y, x + TW + 8, y + TH + 8 + foot, call, url))
+            self.cards.append((x, y, x + TW_ + 8, y + TH_ + 8 + foot, call, url))
         rows = (len(sts) + cols - 1) // cols
         cv.configure(scrollregion=(0, 0, W, max(rows * ch + 16, cv.winfo_height())))
         cv.bind("<Button-1>", self._click)
@@ -346,8 +399,17 @@ class SitesWindow(tk.Toplevel):
     def alive(self):
         return not self._closing and self.winfo_exists()
 
+    def _save_geom(self):
+        try:
+            if self.state() == "normal":
+                self.app.conf["sites_geom"] = self.geometry()
+            self.app.save_conf()
+        except Exception:
+            pass
+
     def close(self):
         """TxPix 0.44.3 : cachée (pas détruite) : elle se rouvre tout de suite."""
+        self._save_geom()                          # 0.48.6 : taille et place retenues
         self._hidden = True
         self.withdraw()
 
