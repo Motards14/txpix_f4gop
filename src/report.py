@@ -65,7 +65,7 @@ def _sound_lines():
 def summary(info):
     """Texte de rapport.txt. info : dict préparé par TxPix (version, indicatif, poste…)."""
     L = ["Rapport TxPix F4GOP %s" % info.get("version", "?"),
-         "Préparé le %s UTC" % datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M"),
+         "Préparé le %s UTC" % datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M"),
          "Indicatif : %s" % (info.get("call") or "?"), "",
          "Système : %s %s (%s), Python %s" % (platform.system(), platform.release(), platform.version(),
                                             platform.python_version()),
