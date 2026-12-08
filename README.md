@@ -59,6 +59,24 @@ Merci ! / Thank you! — 73, Denis F4GOP
 - Cartes son sans doublons (MME, conseillé pour les Kenwood), **Tester la sortie (1 kHz)**.
 - Dossier de travail au choix, interface en **7 langues** (FR, EN, DE, ES, IT, ZH, RU), mode d'emploi PDF intégré.
 
+### Nouveautés depuis la 0.46
+- **Mode réduit** (683 × 728) : TxPix tient dans la moitié d'un écran de 1366 × 768, à côté d'HFImage, avec RX | TX, les stations, les Rx OK et le dernier message traduit.
+- **Webcam** : une photo prise dans TxPix part dans l'onglet TX.
+- **Glisser-déposer** d'une image (ou de son lien) dans l'onglet TX ; **copier / coller** les images RX et TX (Ctrl+C, Ctrl+V).
+- Bouton **ID** en CW, écrit dans la cascade, ou les deux ; image reçue **retirée de l'écran** ou **supprimée**.
+- **Spectre** plein et réactif au-dessus de la cascade, comme HFImage.
+- Liste des stations triée **A-Z ou par fréquence** ; **Sites des stations** qui s'ajuste à la taille de la fenêtre.
+- **Postes SDR** : Thetis / PowerSDR (commandes ZZ), SmartSDR (Flex) avec DAX, vrai Kenwood TS-2000.
+- Fenêtre **Nouveautés** avant chaque mise à jour (la version proposée et celle d'avant), comme HFImage.
+- En cas de plantage : **fichiers de diagnostic** dans Documents (TxPix_demarrage.txt, TxPix_plantage.txt, TxPix_journal.txt) et trois versions de la bibliothèque du son essayées toutes seules (pilotes DAX, cartes virtuelles).
+
+*New since 0.46:* compact mode (683 × 728, next to HFImage), webcam photos, drag and drop and copy / paste of pictures, ID button in CW, on the waterfall or both, remove or delete a received picture, filled and responsive spectrum, station list sorted A-Z or by frequency, resizable Station sites, SDR rigs (Thetis / PowerSDR, SmartSDR with DAX, genuine TS-2000), What's new window before each update, diagnostic files and fallback sound libraries after a crash.
+
+| | |
+|---|---|
+| ![Mode réduit](docs/images/mode_reduit.jpg) | ![Webcam](docs/images/webcam.jpg) |
+| Mode réduit | Photo avec la webcam |
+
 ### TxPix et HFImage ensemble
 
 Les deux programmes tournent en même temps sur le même poste : HFImage garde le port CAT et le partage (Réglages → Poste → « Partager le poste », port 4532), TxPix passe par lui tout seul (fréquence, S-mètre, émission). Ici, TxPix en haut et HFImage en bas, sur 7,058 MHz.

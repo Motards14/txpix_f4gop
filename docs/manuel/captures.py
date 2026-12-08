@@ -305,6 +305,80 @@ def wiz4():
 def wiz5():
     grab(app._wizard, "assistant5")
     app._wizard.destroy()
+
+
+def grab_widget(wd, name, pad=4):
+    """Capture d'un seul widget (avec une petite marge)."""
+    wd.update_idletasks()
+    x, y = wd.winfo_rootx() - pad, wd.winfo_rooty() - pad
+    im = ImageGrab.grab().crop((x, y, x + wd.winfo_width() + 2 * pad, y + wd.winfo_height() + 2 * pad)).convert("RGB")
+    im.save(os.path.join(OUT, K + name + ".jpg"), quality=90)
+    print("capture", K + name, im.size)
+
+
+# ------------------------------------------------------------------ 0.48.9 : nouveautés depuis la 0.46
+@step(1200)
+def tri_mhz():
+    app.conf["st_sort"] = "freq"
+    app._st_sort_label()
+    app._st_sig = None
+    app._fill_stations()
+
+
+@step(800)
+def tri():
+    grab_widget(app._stp, "tri")
+    app.set_compact(True)
+
+
+@step(2500)
+def reduit():
+    app.tabs.set("RX")
+    grab(app, "reduit")
+    app.set_compact(False)
+
+
+@step(2500)
+def retour():
+    app.geometry("1600x1000+0+0")
+    import numpy as np
+    import webcam
+
+    class FakeCap:
+        def isOpened(self):
+            return True
+
+        def set(self, k, v):
+            pass
+
+        def read(self):
+            time.sleep(1 / 25)
+            im = Image.open(PICS[0]).convert("RGB").resize((1280, 720))
+            return True, np.asarray(im)[:, ::-1, ::-1].copy()   # retournée : l'effet miroir la remet à l'endroit
+
+        def release(self):
+            pass
+    webcam._open = lambda cv2, i: FakeCap() if i == 0 else None
+    app.open_webcam()
+
+
+@step(9000)
+def webcam_cap():
+    w = app._webcam
+    grab(w, "webcam")
+    w.close()
+    import news
+    text = open(os.path.join(HERE, "..", "..", "CHANGELOG.md"), encoding="utf-8").read()
+    app._news_win = news.show(app, None, g.VERSION, LANG, text=text, on_update=lambda: None)
+
+
+@step(2500)
+def nouveautes():
+    w = app._news_win
+    grab(w, "nouveautes")
+    w.destroy()
+    app.tabs.set("Réglages")
+    app._tab_changed()
     opening(app.speed_test)
 
 
