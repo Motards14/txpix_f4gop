@@ -127,7 +127,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.1"
+VERSION = "0.48.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -6480,13 +6480,22 @@ class App(ctk.CTk):
         data = b"P6\n%d %d\n255\n" % (cw, h) + np.ascontiguousarray(rgb).tobytes()
         self._imgs["wf"].configure(data=data, format="ppm")
         # courbe du spectre (moyenne des dernières lignes, lissée), même règle de contraste
-        nr = min(6, max(1, self.wf_rows))
+        # 0.48.2 : plus réactif (comme HFImage) : la dernière ligne seule, sans moyenne dans le temps ;
+        # seule l'échelle (bas / haut) bouge lentement, pour que la courbe ne saute pas.
+        nr = min(1, max(1, self.wf_rows))
         norm = (img[:nr] - self.wf_lo[:nr, None]) / (self.wf_hi[:nr, None] - self.wf_lo[:nr, None] + 1e-9)
         recent = np.mean(norm, axis=0)
-        recent = np.convolve(recent, np.ones(3) / 3, mode="same")     # 0.48.1 : plus de détail (HFImage)
-        self.spec = recent if self.spec is None or self.spec.shape != recent.shape else 0.5 * self.spec + 0.5 * recent
-        smin = np.percentile(self.spec, 5)
-        smax = max(np.percentile(self.spec, 99.9), smin + 0.6) + 0.25 * (np.percentile(self.spec, 99.9) - smin)
+        self.spec = np.convolve(recent, np.ones(3) / 3, mode="same")
+        lo_now = np.percentile(self.spec, 5)
+        hi_now = max(np.percentile(self.spec, 99.9), lo_now + 0.6)
+        sl = getattr(self, "_spec_scale", None)
+        if sl is None:
+            sl = (lo_now, hi_now)
+        else:
+            sl = (0.9 * sl[0] + 0.1 * lo_now, max(hi_now, 0.95 * sl[1] + 0.05 * hi_now))
+        self._spec_scale = sl
+        smin = sl[0]
+        smax = sl[1] + 0.25 * (sl[1] - sl[0])
         xs = np.arange(0, cw, 2)
         if silent:
             ys = np.full(len(xs), SPEC_H - 3.0)

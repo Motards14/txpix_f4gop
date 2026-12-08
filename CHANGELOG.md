@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.2 — spectre réactif
+- Le spectre montre la dernière mesure (toutes les 85 ms) au lieu d'une moyenne sur 0,5 s :
+  il bouge en direct comme dans HFImage ; seule l'échelle s'adapte lentement.
+
 ## Version 0.48.1 — spectre plein
 - Spectre au-dessus de la cascade comme dans HFImage : surface pleine orangée avec un trait clair,
   plus de détail (moins lissé), de la marge en haut, petits traits d'échelle tous les 100 Hz.
