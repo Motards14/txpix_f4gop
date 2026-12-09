@@ -1,5 +1,8 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.20 — petite retouche du Journal
+- Ligne « DATA auto » : « …par CAT (0,4 s). » au lieu de « …par CAT. (0,4 s) ».
+
 ## Version 0.48.19 — l'émission part plus vite
 - « Attendre fréquence libre » : si la fréquence est libre dès le départ, l'émission part tout de
   suite (TxPix attendait toujours 2 s). Les 2 s de calme restent après une station entendue.

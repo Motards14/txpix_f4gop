@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.19"
+VERSION = "0.48.20"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -5229,7 +5229,7 @@ class App(ctk.CTk):
                 finally:
                     rig._side_hint = None
                 time.sleep(0.1)
-            self.ui(self.log, "DATA auto : %s (%s s)" % (msg, ("%.1f" % (time.time() - t0)).replace(".", ",")))
+            self.ui(self.log, "DATA auto : %s (%s s)." % (msg.rstrip(". "), ("%.1f" % (time.time() - t0)).replace(".", ",")))
             return m
         except Exception as e:
             self.ui(self.log, "DATA auto : %s" % e)
