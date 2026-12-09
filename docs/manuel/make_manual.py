@@ -854,7 +854,7 @@ def build(lang):
                          "then paste it into a message to F4GOP if TxPix seems slow to you."))]],
                    colWidths=[84 * mm, 86 * mm], style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
     s.append(P(T("Si TxPix se ferme tout seul", "If TxPix closes by itself"), "h2"))
-    s += B(T(["TxPix écrit trois fichiers dans <b>Documents</b> : <b>TxPix_demarrage.txt</b> (chaque étape du "
+    s += B(T(["TxPix écrit trois fichiers dans <b>Documents\\TxPix\\Diagnostic</b> : <b>TxPix_demarrage.txt</b> (chaque étape du "
               "lancement : la dernière ligne dit où il s'est arrêté), <b>TxPix_plantage.txt</b> (ce que faisait "
               "TxPix au moment du plantage) et <b>TxPix_journal.txt</b> (copie du Journal). Ils ne sont jamais "
               "envoyés seuls : joignez-les à un message à F4GOP.",
@@ -866,9 +866,9 @@ def build(lang):
               "« Afficher tous les pilotes » décoché, pas d'écoute automatique, et un message l'explique. Une "
               "carte hors MME est d'abord essayée à part : si son pilote plante, elle est simplement refusée.",
               "Le plus simple : ⚙ → <b>Préparer un rapport pour F4GOP…</b>. TxPix met dans un seul fichier zip "
-              "(dans Documents) un résumé du PC, les réglages <b>sans aucun mot de passe</b> et ces fichiers de "
+              "(dans Documents\\TxPix\\Diagnostic) un résumé du PC, les réglages <b>sans aucun mot de passe</b> et ces fichiers de "
               "diagnostic. <b>Écrire à F4GOP</b> prépare le message : il ne reste qu'à joindre le fichier."],
-             ["TxPix writes three files in <b>Documents</b>: <b>TxPix_demarrage.txt</b> (each start-up step: the last "
+             ["TxPix writes three files in <b>Documents\\TxPix\\Diagnostic</b>: <b>TxPix_demarrage.txt</b> (each start-up step: the last "
               "line tells where it stopped), <b>TxPix_plantage.txt</b> (what TxPix was doing at the time of the "
               "crash) and <b>TxPix_journal.txt</b> (copy of the Event log). They are never sent by themselves: attach "
               "them to a message to F4GOP.",
@@ -880,7 +880,7 @@ def build(lang):
               "unticked, no automatic listening, and a message explains it. A device outside MME is first tested "
               "separately: if its driver crashes, the device is simply refused.",
               "The simplest way: ⚙ → <b>Prepare a report for F4GOP…</b>. TxPix puts into a single zip file (in "
-              "Documents) a summary of the PC, the settings <b>without any password</b> and these diagnostic "
+              "Documents\\TxPix\\Diagnostic) a summary of the PC, the settings <b>without any password</b> and these diagnostic "
               "files. <b>Write to F4GOP</b> prepares the message: you only have to attach the file."]))
     s.append(P(T("Problèmes fréquents", "Common problems"), "h2"))
     s.append(table([[T("Problème", "Problem"), T("Cause probable", "Likely cause"), T("Solution", "Solution")],

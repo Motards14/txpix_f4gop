@@ -39,6 +39,29 @@ def _docs():
         return os.path.join(os.path.expanduser("~"), "Documents")
 
 
+SUBDIR = "Diagnostic"
+OLD_NAMES = ("TxPix_demarrage.txt", "TxPix_demarrage_precedent.txt", "TxPix_plantage.txt",
+             "TxPix_plantage.txt.old", "TxPix_journal.txt", "TxPix_journal.txt.old")
+
+
+def _tidy(docs):
+    """0.48.17 : les fichiers des versions d'avant (dans Documents) rejoignent Documents\\TxPix\\Diagnostic."""
+    try:
+        names = [n for n in os.listdir(docs) if n in OLD_NAMES or
+                 (n.startswith("TxPix_rapport_") and n.lower().endswith(".zip"))]
+    except OSError:
+        return
+    for n in names:
+        src, dst = os.path.join(docs, n), os.path.join(DIR, n)
+        try:
+            if os.path.isfile(src):
+                if os.path.exists(dst):
+                    os.remove(dst)
+                os.replace(src, dst)
+        except OSError:
+            pass
+
+
 def path(name):
     return os.path.join(DIR, "TxPix_" + name + ".txt")
 
@@ -47,8 +70,10 @@ def start():
     """Tout au début du programme : fichier de démarrage et enregistreur de plantage."""
     global DIR, _start, _crash, audio_crashed, listen_crashed
     try:
-        DIR = _docs()
+        docs = _docs()
+        DIR = os.path.join(docs, "TxPix", SUBDIR)  # 0.48.17 : un seul dossier, plus de fichiers épars
         os.makedirs(DIR, exist_ok=True)
+        _tidy(docs)
         try:                                       # 0.47.3 : dernière étape du lancement précédent
             with open(path("demarrage"), encoding="utf-8") as f:
                 last = [ln for ln in f.read().splitlines() if ln.strip()][-1]

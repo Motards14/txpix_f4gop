@@ -159,13 +159,13 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.16"
+VERSION = "0.48.17"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
 AUDIO_CRASH_MSG = ("Un pilote audio a fait planter TxPix au lancement précédent : TxPix démarre cette fois "
                    "sans carte son. Fermez le programme audio en cause (par exemple FlexRadio DAX), puis "
-                   "relancez TxPix. Le fichier TxPix_demarrage.txt (dossier Documents) le montre.")
+                   "relancez TxPix. Le fichier TxPix_demarrage.txt (dossier Documents\\TxPix\\Diagnostic) le montre.")
 CMP_GEOM, CMP_MIN = "683x728", (640, 640)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
 UI_S = 1.0                         # 0.48.12 : taille de l'affichage (les séparateurs suivent)
 

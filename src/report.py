@@ -1,6 +1,6 @@
 """TxPix 0.48.10 : « Préparer un rapport pour F4GOP… » (menu ⚙).
 
-Rassemble dans un seul fichier zip, rangé dans Documents :
+Rassemble dans un seul fichier zip, rangé dans Documents\\TxPix\\Diagnostic (0.48.17) :
 - rapport.txt : version, système, écran, cartes son, poste, serveur (sans mot de passe),
   version de PortAudio retenue ;
 - reglages.json : les réglages de TxPix, SANS aucun mot de passe ;

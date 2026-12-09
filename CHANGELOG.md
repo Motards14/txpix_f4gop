@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.17 — un seul dossier pour le diagnostic
+- Les fichiers de diagnostic (démarrage, plantage, journal) et les rapports pour F4GOP vont dans
+  Documents\TxPix\Diagnostic au lieu d'être éparpillés dans Documents. Ceux des versions
+  d'avant y sont rangés tout seuls au premier lancement.
+
 ## Version 0.48.16 — poste partagé : retour au réglage d'avant
 - « Partager le poste » avec un Kenwood : Hamlib reprend son propre réglage du port série, comme
   jusqu'à la 0.48.13 (le changement de la 0.48.14 marchait moins bien). Le contrôle de flux choisi

@@ -68,7 +68,7 @@ Merci ! / Thank you! — 73, Denis F4GOP
 - Liste des stations triée **A-Z ou par fréquence** ; **Sites des stations** qui s'ajuste à la taille de la fenêtre.
 - **Postes SDR** : Thetis / PowerSDR (commandes ZZ), SmartSDR (Flex) avec DAX, vrai Kenwood TS-2000.
 - Fenêtre **Nouveautés** avant chaque mise à jour (la version proposée et celle d'avant), comme HFImage.
-- En cas de plantage : **fichiers de diagnostic** dans Documents (TxPix_demarrage.txt, TxPix_plantage.txt, TxPix_journal.txt) et trois versions de la bibliothèque du son essayées toutes seules (pilotes DAX, cartes virtuelles).
+- En cas de plantage : **fichiers de diagnostic** dans Documents\TxPix\Diagnostic (TxPix_demarrage.txt, TxPix_plantage.txt, TxPix_journal.txt) et trois versions de la bibliothèque du son essayées toutes seules (pilotes DAX, cartes virtuelles).
 
 *New since 0.46:* compact mode (683 × 728, next to HFImage), webcam photos, drag and drop and copy / paste of pictures, ID button in CW, on the waterfall or both, remove or delete a received picture, filled and responsive spectrum, station list sorted A-Z or by frequency, resizable Station sites, SDR rigs (Thetis / PowerSDR, SmartSDR with DAX, genuine TS-2000), What's new window before each update, diagnostic files and fallback sound libraries after a crash.
 
