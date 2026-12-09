@@ -1065,10 +1065,6 @@ class HamlibRig(RigctlRig):
         if str(cfg.get("stop_bits")) in ("1", "2"):
             conf.append(f"stop_bits={cfg['stop_bits']}")
         hs = {"none": "None", "xonxoff": "XONXOFF", "hardware": "Hardware"}.get(cfg.get("handshake"))
-        if not hs and rig_entry(cfg["rig"])["kind"] == "kenwood":
-            # TxPix 0.48.14 (F4GOP, TS-890S en DB9) : Kenwood partagé -> même port série qu'en direct,
-            # sans contrôle de flux (Hamlib prendrait RTS/CTS par défaut et attendrait un CTS absent)
-            hs = "None"
         if hs:
             conf.append(f"serial_handshake={hs}")
         pl = ptt_line_on(cfg, port)

@@ -1,4 +1,4 @@
-"""0.48.14 : poste partagé (Hamlib rigctld) : un Kenwood en direct garde le même port série qu'en direct."""
+"""Poste partagé (Hamlib rigctld) : réglages du port série passés à Hamlib."""
 import os
 import sys
 import unittest
@@ -37,9 +37,10 @@ def key_of(model):
 
 
 class TestPartage(unittest.TestCase):
-    def test_kenwood_sans_controle_de_flux(self):
+    def test_kenwood_reglage_de_hamlib(self):
+        """0.48.16 : retour comme avant la 0.48.14 (F4GOP : ça marchait mieux) : Hamlib garde son réglage."""
         a = args_for(key_of("TS-890S"))
-        self.assertIn("serial_handshake=None", a)
+        self.assertNotIn("serial_handshake", a)
         self.assertIn("-t 4532", a)
 
     def test_choix_de_l_om_respecte(self):

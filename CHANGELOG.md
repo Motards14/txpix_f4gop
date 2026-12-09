@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.16 — poste partagé : retour au réglage d'avant
+- « Partager le poste » avec un Kenwood : Hamlib reprend son propre réglage du port série, comme
+  jusqu'à la 0.48.13 (le changement de la 0.48.14 marchait moins bien). Le contrôle de flux choisi
+  dans la fenêtre Poste radio reste respecté ; le journal de Hamlib reste dans le rapport.
+
 ## Version 0.48.15 — FlexRadio DAX lancé après TxPix : « Actualiser » sans plantage
 - Avant de relire la liste des cartes son, TxPix l'essaie dans un petit processus à part. Si elle
   y plante (pilote FlexRadio DAX 2.0…), TxPix essaie les autres versions de la bibliothèque du son
