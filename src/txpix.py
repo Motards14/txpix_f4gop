@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.14"
+VERSION = "0.48.15"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3685,6 +3685,46 @@ class App(ctk.CTk):
         if kind == "in":
             self._restart_rx()
 
+    def _rescan_probe(self, was):
+        """0.48.15 (KK4TW) : avant de relire la liste des cartes son dans TxPix, on la lit dans un petit
+        processus à part. Si elle y plante (pilote FlexRadio DAX lancé après TxPix…), on cherche une version
+        de PortAudio qui supporte ce pilote, puis TxPix se relance avec elle. -> True : relecture sans risque."""
+        global _pa
+        self.configure(cursor="watch")
+        self.set_status(tr("Cartes son : essai de la liste…"))
+        self.update_idletasks()
+        try:
+            ok, txt = pavariant.probe(_pa)
+            diag.step("cartes son : essai à part (PortAudio %s) : %s" % (_pa, txt))
+            if ok:
+                return True
+            self.log(tr("Cartes son : la liste fait planter PortAudio {0} ({1}) : essai des autres versions…")
+                     .format(_pa, txt))
+            for v in pavariant.available():
+                if v == _pa:
+                    continue
+                ok, t2 = pavariant.probe(v)
+                diag.step("cartes son : essai à part (PortAudio %s) : %s" % (v, t2))
+                self.log("PortAudio %s (%s) : %s" % (v, pavariant.LABEL[v], tr(t2) if ok else t2))
+                if ok:
+                    pavariant.write_choice(v)
+                    messagebox.showinfo("TxPix", tr(
+                        "Un pilote audio (FlexRadio DAX…) fait planter la version « {0} » de la bibliothèque du son.\n\n"
+                        "La version « {1} » ({2}) le supporte : TxPix va se relancer avec elle.").format(
+                        _pa, v, tr(pavariant.LABEL[v])), parent=self)
+                    self.restart_app()
+                    return False
+            messagebox.showwarning("TxPix", tr(
+                "Un pilote audio (FlexRadio DAX…) fait planter toutes les versions de la bibliothèque du son.\n\n"
+                "TxPix garde la liste actuelle des cartes son. Fermez ce pilote, ou utilisez une carte virtuelle "
+                "(VB-Cable…). ⚙ → Préparer un rapport pour F4GOP."), parent=self)
+            if was:
+                self.after(300, self.toggle_rx)
+            return False
+        finally:
+            self.configure(cursor="")
+            self.set_status("")
+
     def rescan_audio(self):
         """Relit la liste des cartes son (câble USB du poste branché après l'ouverture de TxPix)."""
         if self.tx_busy or sd is None:
@@ -3692,6 +3732,8 @@ class App(ctk.CTk):
         was = self.in_stream is not None
         if was:
             self.toggle_rx()
+        if _WINF and not self._rescan_probe(was):  # 0.48.15 : essai à part d'abord (FlexRadio DAX)
+            return
         diag.step("cartes son : nouvelle liste (%s)…" % ("tous les pilotes" if self.conf.get("audio_all_apis")
                                                          else "MME"))
         try:

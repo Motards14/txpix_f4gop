@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.15 — FlexRadio DAX lancé après TxPix : « Actualiser » sans plantage
+- Avant de relire la liste des cartes son, TxPix l'essaie dans un petit processus à part. Si elle
+  y plante (pilote FlexRadio DAX 2.0…), TxPix essaie les autres versions de la bibliothèque du son
+  (B : MME + WASAPI, C : MME seul), retient celle qui marche et se relance avec elle : DAX RX / DAX TX
+  apparaissent. Si aucune ne marche, TxPix garde l'ancienne liste et l'explique (merci KK4TW).
+
 ## Version 0.48.14 — poste Kenwood partagé par le port DB9
 - « Partager le poste » avec un Kenwood (TS-890S, TS-990S…) branché sur le port série DB9 : Hamlib
   ouvre maintenant le port comme TxPix en direct, sans contrôle de flux matériel (il attendait un
