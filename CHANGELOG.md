@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.14 — poste Kenwood partagé par le port DB9
+- « Partager le poste » avec un Kenwood (TS-890S, TS-990S…) branché sur le port série DB9 : Hamlib
+  ouvre maintenant le port comme TxPix en direct, sans contrôle de flux matériel (il attendait un
+  signal CTS absent et le poste ne répondait plus). Un contrôle de flux choisi par l'OM est respecté.
+- Le rapport pour F4GOP contient aussi le journal de Hamlib (rigctld).
+
 ## Version 0.48.13 — pilotes audio FlexRadio DAX : plus de plantage en boucle
 - Si un pilote audio (FlexRadio DAX, carte virtuelle…) fait fermer TxPix pendant l'écoute, la
   relecture des cartes son ou l'émission, le lancement suivant démarre en sécurité : « Afficher tous

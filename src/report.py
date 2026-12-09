@@ -81,7 +81,7 @@ def summary(info):
     return "\n".join(L) + "\n"
 
 
-def build(info, conf, diag_dir, out_dir):
+def build(info, conf, diag_dir, out_dir, extra=()):
     """Fabrique le zip et renvoie (chemin, liste des fichiers mis dedans)."""
     call = "".join(c for c in str(info.get("call") or "TxPix") if c.isalnum()) or "TxPix"
     name = "TxPix_rapport_%s_%s.zip" % (call, datetime.datetime.now().strftime("%Y%m%d_%H%M"))
@@ -99,6 +99,13 @@ def build(info, conf, diag_dir, out_dir):
             if os.path.isfile(p):
                 z.write(p, base)
                 put.append(base)
+        for p, base in extra:                         # 0.48.14 : journal de Hamlib (rigctld)…
+            try:
+                if p and os.path.isfile(p):
+                    z.write(p, base)
+                    put.append(base)
+            except OSError:
+                pass
     return path, put
 
 

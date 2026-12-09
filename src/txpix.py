@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.13"
+VERSION = "0.48.14"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -6604,7 +6604,12 @@ class App(ctk.CTk):
                 "lang": self.conf.get("lang", "")}
         try:
             self.save_conf()
-            path, files = report.build(info, self.conf, diag.DIR or DATA_DIR, diag.DIR or DATA_DIR)
+            try:
+                hl = radio.rigctld_log()
+            except Exception:
+                hl = None
+            path, files = report.build(info, self.conf, diag.DIR or DATA_DIR, diag.DIR or DATA_DIR,
+                                       extra=[(hl, "rigctld.log")])
         except Exception as e:
             messagebox.showerror("TxPix", tr("Rapport impossible : {0}").format(e))
             return

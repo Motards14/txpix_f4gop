@@ -1065,6 +1065,10 @@ class HamlibRig(RigctlRig):
         if str(cfg.get("stop_bits")) in ("1", "2"):
             conf.append(f"stop_bits={cfg['stop_bits']}")
         hs = {"none": "None", "xonxoff": "XONXOFF", "hardware": "Hardware"}.get(cfg.get("handshake"))
+        if not hs and rig_entry(cfg["rig"])["kind"] == "kenwood":
+            # TxPix 0.48.14 (F4GOP, TS-890S en DB9) : Kenwood partagé -> même port série qu'en direct,
+            # sans contrôle de flux (Hamlib prendrait RTS/CTS par défaut et attendrait un CTS absent)
+            hs = "None"
         if hs:
             conf.append(f"serial_handshake={hs}")
         pl = ptt_line_on(cfg, port)
@@ -1465,6 +1469,16 @@ def hamlib_dir():
 
 
 LINUX_HAMLIB_HINT = "sudo apt install libhamlib-utils"      # Debian, Ubuntu, Mint, Raspberry Pi OS
+
+
+def rigctld_log():
+    """Journal de rigctld (pour le rapport), ou None."""
+    exe = find_rigctld()
+    for d in ([os.path.dirname(exe)] if exe else []) + [os.path.expanduser("~")]:
+        p = os.path.join(d, "rigctld_hfimage.log")
+        if os.path.isfile(p):
+            return p
+    return None
 
 
 def find_rigctld():
