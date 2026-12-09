@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.19 — l'émission part plus vite
+- « Attendre fréquence libre » : si la fréquence est libre dès le départ, l'émission part tout de
+  suite (TxPix attendait toujours 2 s). Les 2 s de calme restent après une station entendue.
+- DATA auto : le mode du poste n'est plus relu deux fois avant de passer en DATA ; le Journal
+  indique la durée du passage (ex. « … par CAT (0,4 s) »).
+
 ## Version 0.48.18 — vérification du lien public bien plus rapide
 - Une grosse image (plus de 192 Ko) n'est plus retéléchargée en entier pour vérifier le lien
   public : TxPix lit son début, sa fin et sa taille en ligne. Une photo de 2,5 Mo se vérifiait en

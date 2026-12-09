@@ -346,6 +346,9 @@ class RigBase:
 
     def _side(self):
         """Bande latérale actuelle du poste : « LSB » ou « USB » (USB si inconnue)."""
+        hint = getattr(self, "_side_hint", None)  # TxPix 0.48.19 : mode déjà lu par DATA auto
+        if hint in ("LSB", "USB"):
+            return hint
         try:
             return "LSB" if self.is_lsb(self.mode()) else "USB"
         except Exception:
@@ -955,9 +958,12 @@ class RigctlRig(RigBase):
         return v not in ("0", "")
 
     def set_mode(self, which):
+        fast = getattr(self, "_side_hint", None) in ("LSB", "USB")
         modes = [("PKTLSB" if self._side() == "LSB" else "PKTUSB")] if which == "data" else ["USB"]
         for m in modes:
             if self._ok(f"M {m} -1"):
+                if fast:                          # 0.48.19 : « RPRT 0 » suffit (poste partagé : CAT lent)
+                    return True, f"{self.model} passé en {m} par Hamlib."
                 time.sleep(0.2)
                 got = self.mode()
                 return True, f"{self.model} passé en {got or m} par Hamlib."

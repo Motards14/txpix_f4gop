@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.18"
+VERSION = "0.48.19"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -5100,6 +5100,8 @@ class App(ctk.CTk):
             why = self._freq_busy()
             now = time.time()
             if why is None:
+                if not said:                      # 0.48.19 : libre dès le départ -> pas d'attente
+                    return True
                 calm_since = calm_since or now
                 if now - calm_since >= self.WAIT_CALM_S:
                     if said:
@@ -5212,6 +5214,7 @@ class App(ctk.CTk):
         -> bande latérale à remettre après l'émission (« LSB » / « USB »), ou None."""
         if self.conf.get("data_policy") != "auto" or rig is None or not getattr(rig, "reads_freq", True):
             return None
+        t0 = time.time()
         try:
             with self.rig_lock:
                 m = (rig.mode() or "").upper().replace(" ", "")
@@ -5220,9 +5223,13 @@ class App(ctk.CTk):
                 if m not in ("LSB", "USB"):
                     self.ui(self.log, "DATA auto : le poste est en %s, mode laissé tel quel." % m)
                     return None
-                ok, msg = rig.set_mode("data")
-                time.sleep(0.3)
-            self.ui(self.log, "DATA auto : " + msg)
+                rig._side_hint = m                # 0.48.19 : mode déjà lu, pas de deuxième lecture
+                try:
+                    ok, msg = rig.set_mode("data")
+                finally:
+                    rig._side_hint = None
+                time.sleep(0.1)
+            self.ui(self.log, "DATA auto : %s (%s s)" % (msg, ("%.1f" % (time.time() - t0)).replace(".", ",")))
             return m
         except Exception as e:
             self.ui(self.log, "DATA auto : %s" % e)
