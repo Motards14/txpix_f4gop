@@ -168,6 +168,40 @@ class TestChaineHybride(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             hybrid.download(self.cfg["url"] + "absente.jpg", len(data), zlib.crc32(data))
 
+    def _big(self, seed=5):
+        rng = np.random.default_rng(seed)
+        return bytes(rng.integers(0, 256, 2_500_000, dtype=np.uint8))     # 2,5 Mo, comme la photo de F4GOP
+
+    def test_verification_rapide_grosse_image(self):
+        """0.48.18 : une grosse image n'est plus retéléchargée en entier pour vérifier le lien."""
+        data = self._big()
+        name = hframe.file_name("F4GOP", 1765200600, "jpg")
+        hybrid.upload(self.cfg, name, data)
+        for ranges in (True, False):                      # hébergeur avec et sans « Range »
+            self.srv.http.ranges = ranges
+            url, base = hybrid.verify_public(self.cfg, name, data)
+            self.assertEqual(base, self.cfg["url"])
+        self.srv.http.ranges = True
+        # même taille, fin différente (dépôt abîmé) : vu grâce à la fin du fichier
+        bad = data[:-10] + b"x" * 10
+        with open(os.path.join(self.dir, "txpix", name), "wb") as fh:
+            fh.write(bad)
+        with self.assertRaises(RuntimeError):
+            hybrid.quick_check(self.cfg["url"] + name, data)
+        # fichier tronqué : vu grâce à la taille totale, avec et sans « Range »
+        with open(os.path.join(self.dir, "txpix", name), "wb") as fh:
+            fh.write(data[:1_000_000])
+        for ranges in (True, False):
+            self.srv.http.ranges = ranges
+            with self.assertRaises(RuntimeError):
+                hybrid.quick_check(self.cfg["url"] + name, data)
+        # page web à la place de l'image
+        with open(os.path.join(self.dir, "txpix", name), "wb") as fh:
+            fh.write(b"<html><body>404</body></html>" + b" " * 300000)
+        with self.assertRaises(RuntimeError) as e:
+            hybrid.quick_check(self.cfg["url"] + name, data)
+        self.assertIn("page web", str(e.exception))
+
     def test_hebergeur_anti_robots(self):
         """InfinityFree & co : page JavaScript au lieu de l'image -> message clair."""
         os.makedirs(os.path.join(self.dir, "txpix"), exist_ok=True)

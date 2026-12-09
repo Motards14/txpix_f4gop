@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.18 — vérification du lien public bien plus rapide
+- Une grosse image (plus de 192 Ko) n'est plus retéléchargée en entier pour vérifier le lien
+  public : TxPix lit son début, sa fin et sa taille en ligne. Une photo de 2,5 Mo se vérifiait en
+  plus de 5 s ; c'est maintenant une fraction de seconde. Un dépôt incomplet ou une page d'erreur
+  à la place de l'image sont toujours détectés.
+
 ## Version 0.48.17 — un seul dossier pour le diagnostic
 - Les fichiers de diagnostic (démarrage, plantage, journal) et les rapports pour F4GOP vont dans
   Documents\TxPix\Diagnostic au lieu d'être éparpillés dans Documents. Ceux des versions

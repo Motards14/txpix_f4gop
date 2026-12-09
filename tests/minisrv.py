@@ -123,6 +123,8 @@ class Servers:
         h = functools.partial(_QuietHttp, directory=self.root)
         self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
         self.http.daemon_threads = True
+        self.http.ranges = True
+        self.http.handle_error = lambda *a: None          # client qui coupe tôt (vérification rapide)
 
     def __enter__(self):
         for s in (self.ftp, self.http):
@@ -143,5 +145,29 @@ class Servers:
 
 
 class _QuietHttp(http.server.SimpleHTTPRequestHandler):
+    """Avec « Range » (bytes=a-b ou bytes=-n) quand server.ranges est vrai, comme la plupart des hébergeurs."""
+
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        rng = self.headers.get("Range", "")
+        if not getattr(self.server, "ranges", False) or not rng.startswith("bytes="):
+            return super().do_GET()
+        path = self.translate_path(self.path)
+        if not os.path.isfile(path):
+            return super().do_GET()
+        with open(path, "rb") as fh:
+            data = fh.read()
+        a, _, b = rng[6:].partition("-")
+        n = len(data)
+        if a == "":
+            start, end = max(0, n - int(b)), n - 1
+        else:
+            start, end = int(a), min(n - 1, int(b) if b else n - 1)
+        part = data[start:end + 1]
+        self.send_response(206)
+        self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, n))
+        self.send_header("Content-Length", str(len(part)))
+        self.end_headers()
+        self.wfile.write(part)

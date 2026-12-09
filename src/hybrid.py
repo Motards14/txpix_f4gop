@@ -426,6 +426,68 @@ def _candidates(cfg, name):
     return list(dict.fromkeys(out))
 
 
+QUICK_MIN = 192 * 1024          # 0.48.18 : au-delà, vérification rapide (début, fin et taille)
+QUICK_PART = 64 * 1024
+
+
+def _page_error(body):
+    """Message clair quand le serveur renvoie une page web au lieu de l'image (ou None)."""
+    low = body[:4000].lower()
+    if b"aes.js" in low or b"__test=" in low:
+        return ("l'hébergeur répond par une page anti-robots (InfinityFree et autres hébergeurs gratuits de ce "
+                "genre) : les autres stations ne pourront pas télécharger vos images. Il faut un autre hébergeur "
+                "(QSL.net, Free, hébergement payant…)")
+    head = body[:600].lower()
+    if b"<html" in head or b"<!doctype" in head or b"<head" in head:
+        return "le serveur renvoie une page web (erreur 404 ?) au lieu de l'image : fichier absent à ce lien"
+    return None
+
+
+def quick_check(url, data, timeout=20):
+    """0.48.18 (F4GOP : 5,4 s pour vérifier une image de 2,5 Mo) : au lieu de retélécharger toute l'image,
+    on lit son début et sa fin (requêtes HTTP « Range ») et on contrôle la taille totale. Serveur sans
+    « Range » : début + taille annoncée (Content-Length). Sans taille annoncée : téléchargement complet."""
+    _check_url(url)
+    import netssl
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=netssl.context()))
+    n = len(data)
+
+    def get(rng):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": rng})
+        try:
+            r = opener.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"téléchargement refusé : HTTP {e.code}") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise RuntimeError(f"téléchargement impossible : {getattr(e, 'reason', e)}") from e
+        with r:
+            body = r.read(QUICK_PART + 1)
+            return r.status, r.headers, body
+
+    st, hd, body = get("bytes=0-%d" % (QUICK_PART - 1))
+    if st == 206:
+        total = (hd.get("Content-Range") or "").rsplit("/", 1)[-1].strip()
+        if not total.isdigit():
+            return download(url, n, zlib.crc32(data), timeout)
+        if body != data[:len(body)] or not body:
+            raise RuntimeError(_page_error(body) or "début du fichier différent : ce n'est pas l'image déposée")
+        if int(total) != n:
+            raise RuntimeError(f"taille en ligne {total} au lieu de {n} octets")
+        st2, hd2, tail = get("bytes=-%d" % min(4096, n))
+        if st2 == 206 and tail != data[-len(tail):]:
+            raise RuntimeError("fin du fichier différente : dépôt incomplet")
+        return True
+    # pas de « Range » : on compare le début et la taille annoncée, sans tout lire
+    cl = hd.get("Content-Length")
+    if body != data[:len(body)] or not body:
+        raise RuntimeError(_page_error(body) or "début du fichier différent : ce n'est pas l'image déposée")
+    if cl and cl.strip().isdigit():
+        if int(cl) != n:
+            raise RuntimeError(f"taille en ligne {cl} au lieu de {n} octets")
+        return True
+    return download(url, n, zlib.crc32(data), timeout)
+
+
 def verify_public(cfg, name, data):
     """Vérifie que le fichier déposé est bien lisible par le lien public.
     Retourne (lien_fichier, lien_public_de_base) ; le second diffère du réglage
@@ -434,7 +496,10 @@ def verify_public(cfg, name, data):
     for k in range(3):                           # quelques secondes de délai côté serveur
         for url in _candidates(cfg, name):
             try:
-                download(url, len(data), zlib.crc32(data))
+                if len(data) >= QUICK_MIN:
+                    quick_check(url, data)
+                else:
+                    download(url, len(data), zlib.crc32(data))
                 return url, url[: url.rindex("/") + 1]
             except RuntimeError as e:
                 errors.append(f"{url} : {e}")
