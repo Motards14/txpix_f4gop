@@ -266,6 +266,11 @@ def _play_core(sd, device, chunks48, stop_event=None, progress=None, log=None, p
         lvl = f", crête {20 * np.log10(max(1e-9, peak)):.0f} dBFS" if peak else ""
         log(f"Sortie : {device_label(sd, device)}, {fs} Hz, {ch} voie(s){lvl}")
     done = threading.Event()
+    try:                                             # 0.48.13 : étape notée (plantage de pilote)
+        import diag
+        diag.step("sortie audio : ouverture %s…" % device_label(sd, device))
+    except Exception:
+        pass
     stream = sd.OutputStream(device=device, samplerate=fs, channels=ch, dtype="float32",
                              latency="high", callback=cb, finished_callback=done.set)
     t0 = time.time()
@@ -281,6 +286,11 @@ def _play_core(sd, device, chunks48, stop_event=None, progress=None, log=None, p
             if st["done"] and time.time() - t0 > st["total"] / fs + 10:
                 stream.abort()
                 raise PlaybackError("la carte son ne consomme pas les données (bloquée)")
+    try:
+        import diag
+        diag.step("sortie audio : fermée")
+    except Exception:
+        pass
     if st["err"]:
         raise st["err"]
     elapsed, dur = time.time() - t0, st["total"] / fs

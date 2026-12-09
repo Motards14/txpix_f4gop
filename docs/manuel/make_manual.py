@@ -862,6 +862,9 @@ def build(lang):
               "Après un tel plantage, TxPix essaie tout seul, au lancement suivant, trois versions de cette "
               "bibliothèque (A : MME + DirectSound + WASAPI, B : MME + WASAPI, C : MME seul) et garde celle qui "
               "marche. En dernier recours, il démarre sans son et le dit.",
+              "Si TxPix se ferme pendant l'écoute ou l'émission, le lancement suivant démarre en sécurité : "
+              "« Afficher tous les pilotes » décoché, pas d'écoute automatique, et un message l'explique. Une "
+              "carte hors MME est d'abord essayée à part : si son pilote plante, elle est simplement refusée.",
               "Le plus simple : ⚙ → <b>Préparer un rapport pour F4GOP…</b>. TxPix met dans un seul fichier zip "
               "(dans Documents) un résumé du PC, les réglages <b>sans aucun mot de passe</b> et ces fichiers de "
               "diagnostic. <b>Écrire à F4GOP</b> prépare le message : il ne reste qu'à joindre le fichier."],
@@ -873,6 +876,9 @@ def build(lang):
               "TxPix tries by itself, at the next start, three versions of that library (A: MME + DirectSound + "
               "WASAPI, B: MME + WASAPI, C: MME only) and keeps the one that works. As a last resort, it starts "
               "without sound and says so.",
+              "If TxPix closes while listening or transmitting, the next start is a safe one: \"Show all drivers\" "
+              "unticked, no automatic listening, and a message explains it. A device outside MME is first tested "
+              "separately: if its driver crashes, the device is simply refused.",
               "The simplest way: ⚙ → <b>Prepare a report for F4GOP…</b>. TxPix puts into a single zip file (in "
               "Documents) a summary of the PC, the settings <b>without any password</b> and these diagnostic "
               "files. <b>Write to F4GOP</b> prepares the message: you only have to attach the file."]))

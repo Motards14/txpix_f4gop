@@ -90,3 +90,56 @@ def search(step):
             write_choice(v)
             return v
     return None
+
+
+# ------------------------------------------------------------------ 0.48.13 : essai d'une carte son
+def dev_probe_main(v, kind, label):
+    """Petit processus d'essai : ouvre la carte « label » (in / out) une demi-seconde. Code 0 = bonne.
+    Un pilote qui plante (FlexRadio DAX en WASAPI…) ne ferme que ce processus, pas TxPix."""
+    import ctypes.util as cu
+    import time
+    p = path_of(v)
+    if os.path.exists(p):
+        fl = cu.find_library
+        cu.find_library = lambda name: p if "portaudio" in str(name).lower() else fl(name)
+    try:
+        import numpy as np
+        import sounddevice as sd
+        apis = [a["name"] for a in sd.query_hostapis()]
+        idx = int(label.split(":", 1)[0].strip())
+        d = sd.query_devices(idx)
+        if "%d : %s  [%s]" % (idx, d["name"], apis[d["hostapi"]]) != label:
+            os._exit(6)                             # la liste a changé : carte introuvable
+        if kind == "out":
+            st = sd.OutputStream(device=idx, samplerate=48000, channels=1, dtype="float32")
+            st.start()
+            st.write(np.zeros((4800, 1), np.float32))
+        else:
+            st = sd.InputStream(device=idx, samplerate=48000, channels=1, dtype="float32")
+            st.start()
+            st.read(4800)
+        time.sleep(0.5)
+        st.stop()
+        st.close()
+    except Exception:
+        os._exit(5)                                 # erreur propre (format refusé…)
+    os._exit(0)
+
+
+def dev_probe(v, kind, label, timeout=25):
+    """-> (bonne ?, texte). Essaie la carte dans un processus séparé (programme compilé seulement)."""
+    try:
+        r = subprocess.run([sys.executable, "--dev-probe", v or "A", kind, label], timeout=timeout,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return False, "bloquée (plus de %d s)" % timeout
+    except Exception as e:
+        return True, "essai impossible : %s" % e     # on n'empêche pas l'OM si l'essai ne peut pas tourner
+    if r.returncode == 0:
+        return True, "bonne"
+    if r.returncode == 5:
+        return False, "refusée par le pilote (format)"
+    if r.returncode == 6:
+        return False, "introuvable (liste changée : Actualiser)"
+    return False, "plantage du pilote (code 0x%08X)" % (r.returncode & 0xFFFFFFFF)

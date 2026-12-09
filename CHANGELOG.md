@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.13 — pilotes audio FlexRadio DAX : plus de plantage en boucle
+- Si un pilote audio (FlexRadio DAX, carte virtuelle…) fait fermer TxPix pendant l'écoute, la
+  relecture des cartes son ou l'émission, le lancement suivant démarre en sécurité : « Afficher tous
+  les pilotes » décoché (cartes MME), pas d'écoute automatique, message qui explique (merci KK4TW).
+- Une carte son hors MME (WASAPI, DirectSound) est d'abord essayée dans un petit processus à part :
+  si son pilote plante, seule cette carte est refusée, TxPix reste ouvert.
+
 ## Version 0.48.12 — grands caractères
 - Réglages → Apparence → « Taille de l'affichage » : Normale, Grande (115 %) ou Très grande (130 %).
   Textes, boutons, onglets et listes grandissent ; la colonne de gauche et la fenêtre Réception

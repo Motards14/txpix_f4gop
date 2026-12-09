@@ -24,6 +24,11 @@ _t0 = time.time()
 JOURNAL_MAX = 1_000_000
 AUDIO_STEP = "ouverture de la carte son (PortAudio"
 audio_crashed = False       # 0.47.3 : le démarrage précédent s'est arrêté au chargement de PortAudio
+# 0.48.13 : TxPix s'est arrêté en ouvrant l'écoute, en relisant les cartes son ou en ouvrant la sortie
+LISTEN_STEPS = ("écoute : ouverture de l'entrée audio", "écoute : entrée audio ouverte",
+                "cartes son : nouvelle liste", "sortie audio : ouverture")
+listen_crashed = ""         # étape où le lancement précédent s'est arrêté (vide : rien)
+END_STEP = "fermeture normale"
 
 
 def _docs():
@@ -40,7 +45,7 @@ def path(name):
 
 def start():
     """Tout au début du programme : fichier de démarrage et enregistreur de plantage."""
-    global DIR, _start, _crash, audio_crashed
+    global DIR, _start, _crash, audio_crashed, listen_crashed
     try:
         DIR = _docs()
         os.makedirs(DIR, exist_ok=True)
@@ -48,8 +53,11 @@ def start():
             with open(path("demarrage"), encoding="utf-8") as f:
                 last = [ln for ln in f.read().splitlines() if ln.strip()][-1]
             audio_crashed = AUDIO_STEP in last
+            body = last.split("s  ", 1)[-1]
+            listen_crashed = body if any(k in body for k in LISTEN_STEPS) else ""
         except Exception:
             audio_crashed = False
+            listen_crashed = ""
         try:                                       # 0.48.10 : le lancement d'avant est gardé (rapport)
             if os.path.exists(path("demarrage")):
                 os.replace(path("demarrage"), path("demarrage_precedent"))

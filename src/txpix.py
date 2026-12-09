@@ -11,6 +11,9 @@ import sys as _sys
 if len(_sys.argv) > 2 and _sys.argv[1] == "--pa-probe":   # 0.47.6 : essai d'un PortAudio (processus à part)
     import pavariant as _pv
     _pv.probe_main(_sys.argv[2])
+if len(_sys.argv) > 4 and _sys.argv[1] == "--dev-probe":  # 0.48.13 : essai d'une carte son (processus à part)
+    import pavariant as _pv
+    _pv.dev_probe_main(_sys.argv[2], _sys.argv[3], _sys.argv[4])
 import time as _time
 _T0 = _time.time()                # 0.34 : temps d'ouverture affiché dans le Journal
 import diag                       # 0.47.2 : TxPix_demarrage / _plantage / _journal.txt dans Documents
@@ -156,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.12"
+VERSION = "0.48.13"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -958,6 +961,11 @@ class App(ctk.CTk):
     def __init__(self):
         diag.step("TxPix %s : lecture des réglages" % VERSION)
         self.conf, first_msg = load_conf()
+        self._listen_guard = bool(diag.listen_crashed)   # 0.48.13 : plantage à l'ouverture de la carte son
+        if self._listen_guard:
+            self._guard_old = (self.conf.get("in_dev"), self.conf.get("out_dev"),
+                               bool(self.conf.get("audio_all_apis")))
+            self.conf["audio_all_apis"] = False   # retour aux cartes MME (les plus sûres)
         if not self.conf.get("lang"):             # 0.31 : langue d'HFImage, sinon celle de Windows
             try:
                 with open(HFIMAGE_CONF, encoding="utf-8") as f:
@@ -1130,7 +1138,27 @@ class App(ctk.CTk):
         elif diag.audio_crashed:                  # 0.47.6 : une version de PortAudio de secours marche
             self.log(tr("Carte son : un pilote audio faisait planter PortAudio ; TxPix utilise maintenant "
                         "la version « {0} » ({1}).").format(_pa, pavariant.LABEL.get(_pa, "")))
-        if self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
+        if self._listen_guard:                    # 0.48.13 : pas d'écoute tant que l'OM n'a pas vérifié
+            old_in, old_out, was_all = self._guard_old
+            st = diag.listen_crashed
+            what = (tr("la relecture de la liste des cartes son") if "nouvelle liste" in st else
+                    tr("l'ouverture de la sortie audio") if "sortie audio" in st else tr("l'écoute"))
+            import re
+            m = re.search(r"«\s*(.+?)\s*»", st)
+            if m:
+                what += " (%s)" % m.group(1)
+            msg = tr("TxPix s'est fermé brutalement la dernière fois pendant : « {0} ».\n\n"
+                     "Un pilote audio (FlexRadio DAX, carte virtuelle…) a sans doute planté. Par sécurité :\n"
+                     "• « Afficher tous les pilotes » est décoché (cartes MME seulement) ;\n"
+                     "• l'écoute n'a pas démarré toute seule.\n\n"
+                     "Entrée : {1}\nSortie : {2}\n\n"
+                     "Vérifiez les cartes son dans Réglages, puis lancez l'écoute. Si cela recommence : "
+                     "⚙ → Préparer un rapport pour F4GOP.").format(
+                what, self.v_in.get() or "—", self.v_out.get() or "—")
+            self.log(msg.replace("\n\n", " ").replace("\n", " "))
+            self.after(1500, lambda: messagebox.showwarning("TxPix", msg, parent=self))
+            self.save_conf()
+        elif self.conf.get("auto_rx") and sd is not None and self.conf.get("in_dev"):
             self.after(800, self.toggle_rx)
 
     def _tk_error(self, exc, val, tb):
@@ -2876,11 +2904,11 @@ class App(ctk.CTk):
         outs, ins = self._dev_lists
         ctk.CTkLabel(g, text="Sortie vers le poste", text_color=C_MUTED).grid(row=0, column=0, sticky="w", pady=6)
         self.om_out = ctk.CTkOptionMenu(g, values=outs or ["(aucune)"], variable=self.v_out, width=300,
-                                        dynamic_resizing=False, command=lambda v: self.save_conf())
+                                        dynamic_resizing=False, command=lambda v: self._dev_chosen("out", v))
         self.om_out.grid(row=0, column=1, sticky="w", padx=12)
         ctk.CTkLabel(g, text="Entrée depuis le poste", text_color=C_MUTED).grid(row=1, column=0, sticky="w", pady=6)
         self.om_in = ctk.CTkOptionMenu(g, values=ins or ["(aucune)"], variable=self.v_in, width=300,
-                                       dynamic_resizing=False, command=lambda v: (self.save_conf(), self._restart_rx()))
+                                       dynamic_resizing=False, command=lambda v: self._dev_chosen("in", v))
         self.om_in.grid(row=1, column=1, sticky="w", padx=12)
         yield
         ctk.CTkLabel(g, text="Niveau d'émission", text_color=C_MUTED).grid(row=2, column=0, sticky="w", pady=6)
@@ -3624,6 +3652,39 @@ class App(ctk.CTk):
         self.save_conf()
         self.log(tr("Coupe-QRM à la réception : {0}").format(tr("marche") if self.conf["qrm_filter"] else tr("arrêt")))
 
+    def _dev_chosen(self, kind, label):
+        """0.48.13 : une carte hors MME est d'abord essayée dans un petit processus à part : si son pilote
+        plante (FlexRadio DAX en WASAPI…), seul ce processus se ferme, et la carte est refusée."""
+        var = self.v_out if kind == "out" else self.v_in
+        key = "out_dev" if kind == "out" else "in_dev"
+        prev = self.conf.get(key) or ""
+        if _WINF and "[MME]" not in label and label != "(aucune)":
+            self.configure(cursor="watch")
+            self.set_status(tr("Essai de la carte son « {0} »…").format(label))
+            self.update_idletasks()
+            try:
+                ok, txt = pavariant.dev_probe(_pa, kind, label)
+            finally:
+                self.configure(cursor="")
+            for k in ("plantage du pilote", "bloquée", "essai impossible"):
+                if txt.startswith(k):
+                    txt = tr(k) + txt[len(k):]
+            txt = tr(txt)
+            self.log(tr("Essai de la carte son « {0} » : {1}").format(label, txt))
+            if not ok:
+                var.set(prev if prev in self._dev_lists[0 if kind == "out" else 1] else
+                        self._pick_dev(self._dev_lists[0 if kind == "out" else 1], prev, kind == "out"))
+                messagebox.showwarning("TxPix", tr(
+                    "Cette carte son ne peut pas être utilisée avec ce pilote :\n{0}\n\nRésultat de l'essai : {1}.\n\n"
+                    "Choisissez la même carte en [MME] (décochez « Afficher tous les pilotes »).").format(
+                    label, txt), parent=self)
+                self.set_status("")
+                return
+            self.set_status("")
+        self.save_conf()
+        if kind == "in":
+            self._restart_rx()
+
     def rescan_audio(self):
         """Relit la liste des cartes son (câble USB du poste branché après l'ouverture de TxPix)."""
         if self.tx_busy or sd is None:
@@ -3631,11 +3692,14 @@ class App(ctk.CTk):
         was = self.in_stream is not None
         if was:
             self.toggle_rx()
+        diag.step("cartes son : nouvelle liste (%s)…" % ("tous les pilotes" if self.conf.get("audio_all_apis")
+                                                         else "MME"))
         try:
             sd._terminate()
             sd._initialize()
         except Exception as e:
             self.log("Cartes son : %s" % e)
+        diag.step("cartes son : liste relue")
         outs, ins = self._devices(True), self._devices(False)
         self._dev_lists = (outs, ins)
         self.v_out.set(self._pick_dev(outs, self.v_out.get(), True))
@@ -3661,7 +3725,9 @@ class App(ctk.CTk):
         env = np.minimum(1.0, np.minimum(t, t[::-1]) / 0.01)
         sig = (lvl * env * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
         try:
+            diag.step("sortie audio : ouverture %s (tonalité d'essai)…" % self.v_out.get())
             sd.play(sig, FS_CARD, device=self._dev_index(self.v_out.get()))
+            self.after(2500, lambda: diag.step("sortie audio : fermée"))
             self.log(tr("Tonalité de test 1 kHz (2 s) sur {0}").format(self.v_out.get()))
         except Exception as e:
             messagebox.showerror("TxPix", tr("Sortie audio impossible :") + "\n%s" % e)
@@ -5052,6 +5118,7 @@ class App(ctk.CTk):
         try:
             ptt.tx()
             time.sleep(0.15)
+            diag.step("sortie audio : ouverture %s (émission)…" % self.v_out.get())
             sd.play(sig, FS_CARD, device=self._dev_index(self.v_out.get()))
             self.tx_mon = sig                     # la cascade montre notre émission
             t0 = time.time()
@@ -5063,6 +5130,7 @@ class App(ctk.CTk):
                 self.ui(self.tx_bar.set, min(1, (time.time() - t0) / dur))
                 time.sleep(0.1)
             sd.wait()
+            diag.step("sortie audio : fermée")
             time.sleep(0.1)
         finally:
             err = ptt.close()
@@ -7342,6 +7410,7 @@ class App(ctk.CTk):
         self.on_close()
 
     def on_close(self, destroy=True):
+        diag.step(diag.END_STEP)                  # 0.48.13 : pas un plantage
         try:                                      # 0.48.6 : place de « Sites des stations » retenue
             w = getattr(self, "sites_win", None)
             if w is not None and w.winfo_exists() and not getattr(w, "_hidden", False):
