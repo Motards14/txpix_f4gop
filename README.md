@@ -59,6 +59,16 @@ Merci ! / Thank you! — 73, Denis F4GOP
 - Cartes son sans doublons (MME, conseillé pour les Kenwood), **Tester la sortie (1 kHz)**.
 - Dossier de travail au choix, interface en **7 langues** (FR, EN, DE, ES, IT, ZH, RU), mode d'emploi PDF intégré.
 
+### Communauté / Community
+[![Groupe Facebook TxPix — affiche de M7WUV](docs/images/groupe_facebook_m7wuv.jpg)](https://www.facebook.com/groups/TXPix)
+
+**Groupe Facebook TxPix**, animé par M7WUV : partagez vos images reçues et émises, posez vos questions, rencontrez les autres OM.
+*Facebook group TxPix, run by M7WUV: share your received and sent pictures, ask questions, meet other operators.*
+
+👉 https://www.facebook.com/groups/TXPix
+
+*Affiche / poster : M7WUV.*
+
 ### Nouveautés depuis la 0.46
 - **Mode réduit** (683 × 728) : TxPix tient dans la moitié d'un écran de 1366 × 768, à côté d'HFImage, avec RX | TX, les stations, les Rx OK et le dernier message traduit.
 - **Webcam** : une photo prise dans TxPix part dans l'onglet TX.
