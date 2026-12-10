@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.22 — barre RX : bleu, vert, orange, rouge
+- Niveau d'entrée trop faible : la barre RX devient bleue (au lieu d'orange) ; vert = bon, orange
+  = un peu fort, rouge = saturation. Le mode d'emploi a une page illustrée sur ce réglage.
+
 ## Version 0.48.21 — le bon niveau de réception se voit
 - La barre RX (niveau d'entrée de la carte son) se colore : verte entre -45 et -20 dBFS (bon
   niveau avec le bruit de la bande), orange si trop faible ou un peu fort, rouge si la carte son

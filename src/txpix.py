@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.21"
+VERSION = "0.48.22"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -297,6 +297,7 @@ C_TX_H = ("#c4462e", "#e0563b")
 C_OK = ("#1f9e5a", "#2fbf71")
 C_OFF = ("#8a94a1", "#5d6773")
 C_WARN = ("#d08a00", "#e8a317")
+C_LOW = ("#2f7de1", "#3b8ef0")             # 0.48.22 : niveau RX trop faible (bleu)
 C_PIC = ("#e6e9ee", "#0f1216")
 C_FREQ = ("#d0790a", "#ffb347")
 C_ON_ACCENT = ("#ffffff", "#ffffff")       # texte sur la couleur d'accent
@@ -1904,18 +1905,18 @@ class App(ctk.CTk):
     LVL_CLIP = -10.0             # au-dessus : la carte son sature presque
 
     def _lvl_color(self, db):
-        """Couleur du niveau RX : vert = bon, orange = trop faible / un peu fort, rouge = saturation."""
+        """Couleur du niveau RX : bleu = trop faible, vert = bon, orange = un peu fort, rouge = saturation."""
         if db >= self.LVL_CLIP:
             return C_TX
         if self.LVL_GOOD[0] <= db <= self.LVL_GOOD[1]:
             return C_OK
-        return C_WARN
+        return C_LOW if db < self.LVL_GOOD[0] else C_WARN    # 0.48.22 : bleu = trop faible, orange = un peu fort
 
     def _lvl_click(self, _e=None):
         db = self.rx_dbfs
         now = ("%.0f dBFS" % db) if db is not None else "—"
         self.log(tr("Niveau RX (entrée de la carte son) : {0}. Bon niveau (vert) : entre -45 et -20 dBFS avec le "
-                    "seul bruit de la bande. Orange : trop faible ou un peu fort ; rouge : la carte son sature "
+                    "seul bruit de la bande. Bleu : trop faible ; orange : un peu fort ; rouge : la carte son sature "
                     "(baissez le niveau audio USB / ACC du poste). Coupez aussi le NR, le notch et le noise blanker "
                     "du poste.").format(now))
 
