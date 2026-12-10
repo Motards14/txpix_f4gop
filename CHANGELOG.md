@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.21 — le bon niveau de réception se voit
+- La barre RX (niveau d'entrée de la carte son) se colore : verte entre -45 et -20 dBFS (bon
+  niveau avec le bruit de la bande), orange si trop faible ou un peu fort, rouge si la carte son
+  sature. Un clic sur la barre explique le bon réglage dans le Journal (merci KR4SO).
+
 ## Version 0.48.20 — petite retouche du Journal
 - Ligne « DATA auto » : « …par CAT (0,4 s). » au lieu de « …par CAT. (0,4 s) ».
 

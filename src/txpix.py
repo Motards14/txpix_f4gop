@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.20"
+VERSION = "0.48.21"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1674,6 +1674,9 @@ class App(ctk.CTk):
             val = ctk.CTkLabel(g, text="—", font=bold, text_color=C_TEXT, width=52, anchor="e", height=15)
             val.grid(row=r, column=2, sticky="e")
             self.bar[key] = (pb, val)
+            if key == "lvl":                          # 0.48.21 : clic -> le bon niveau expliqué
+                for w in (pb, val):
+                    w.bind("<Button-1>", self._lvl_click)
         mid = ctk.CTkFrame(c, fg_color="transparent")
         mid.pack(fill="both", expand=True, padx=8, pady=(2, 0))
         self.rx_mid = mid
@@ -1868,7 +1871,9 @@ class App(ctk.CTk):
             if now - getattr(self, "_lvl_t", 0) >= 0.4:  # 0.44.4 : niveau redessiné 2,5 fois/s au plus
                 self._lvl_t = now
                 self._pb(pb, (self.rx_dbfs + 80) / 80)
-                self._cfg(val, text="%.0f dBFS" % self.rx_dbfs)
+                col = self._lvl_color(self.rx_dbfs)       # 0.48.21 (KR4SO) : zone verte = bon niveau
+                self._cfg(pb, progress_color=col)
+                self._cfg(val, text="%.0f dBFS" % self.rx_dbfs, text_color=col if col != C_OK else C_TEXT)
         else:
             self._pb(pb, 0)
             self._cfg(val, text="—")
@@ -1894,6 +1899,25 @@ class App(ctk.CTk):
         if diff:
             w.configure(**diff)
             cache[key] = dict(old, **diff)
+
+    LVL_GOOD = (-45.0, -20.0)    # 0.48.21 : bruit de bande seul entre -45 et -20 dBFS
+    LVL_CLIP = -10.0             # au-dessus : la carte son sature presque
+
+    def _lvl_color(self, db):
+        """Couleur du niveau RX : vert = bon, orange = trop faible / un peu fort, rouge = saturation."""
+        if db >= self.LVL_CLIP:
+            return C_TX
+        if self.LVL_GOOD[0] <= db <= self.LVL_GOOD[1]:
+            return C_OK
+        return C_WARN
+
+    def _lvl_click(self, _e=None):
+        db = self.rx_dbfs
+        now = ("%.0f dBFS" % db) if db is not None else "—"
+        self.log(tr("Niveau RX (entrée de la carte son) : {0}. Bon niveau (vert) : entre -45 et -20 dBFS avec le "
+                    "seul bruit de la bande. Orange : trop faible ou un peu fort ; rouge : la carte son sature "
+                    "(baissez le niveau audio USB / ACC du poste). Coupez aussi le NR, le notch et le noise blanker "
+                    "du poste.").format(now))
 
     def _pb(self, pb, v):
         v = round(min(1.0, max(0.0, v)), 2)

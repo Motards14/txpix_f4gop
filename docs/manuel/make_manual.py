@@ -523,6 +523,12 @@ def build(lang):
                  "S-meter (read by CAT), input level, S/N, TX / RX table (mode, width, rate, size, frequency offset, "
                  "transfer) and thumbnail with the other station's callsign. The <b>Listening since</b> line shows that "
                  "reception goes on after a transmission or a long wait.")))
+    s.append(P(T("La barre <b>RX</b> montre le niveau d'entrée de la carte son : <b>verte</b> entre -45 et -20 dBFS avec le "
+                 "seul bruit de la bande (bon niveau), <b>orange</b> si trop faible ou un peu fort, <b>rouge</b> si la carte "
+                 "son sature. Un clic dessus explique le réglage. Coupez aussi le NR, le notch et le noise blanker du poste.",
+                 "The <b>RX</b> bar shows the sound card input level: <b>green</b> between -45 and -20 dBFS with band "
+                 "noise only (good level), <b>orange</b> if too low or a bit high, <b>red</b> if the sound card is "
+                 "clipping. Click it for advice. Also switch off the rig's NR, notch and noise blanker.")))
     s.append(P(T("Au-dessus de la cascade, le <b>spectre</b> est rempli et suit le signal sans retard, comme dans "
                  "HFImage.",
                  "Above the waterfall, the <b>spectrum</b> is filled and follows the signal without delay, as in "
