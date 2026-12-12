@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.3 — Sites des stations : la bonne vignette
+- Quand une station reçoit une nouvelle image, sa vignette est bien refaite. Avant, la vignette
+  restait l'ancienne image (même après « Actualiser ») alors qu'un clic ouvrait la nouvelle ;
+  seul « Ajuster à la fenêtre » les faisait apparaître. Merci à F4EEH.
+
 ## Version 0.49.2 — boutons sur toute la largeur
 - Comme dans HFImage, les 4 boutons de chaque ligne prennent toute la largeur : la colonne
   ÉMETTRE / POSTE / FICHIERS est retirée (même ordre des boutons).

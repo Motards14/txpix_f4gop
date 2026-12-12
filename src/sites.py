@@ -218,6 +218,9 @@ class SitesWindow(tk.Toplevel):
                 im = imgfmt.upright(Image.open(io.BytesIO(data)))
                 im = im.convert("RGB")
                 c["raw"] = im.copy()
+                # TxPix 0.49.3 (F4EEH) : nouvelle image -> vignettes refaites. Avant, la copie de `c`
+                # gardait les anciennes : la vignette restait l'ancienne image, le clic montrait la nouvelle
+                c["thumbs"] = {}
                 im.thumbnail((TW, TH), Image.LANCZOS)
                 c.update(img=im, etag=et, lastmod=lm or c["lastmod"])
             c["err"] = ""
