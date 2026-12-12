@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.1"
+VERSION = "0.49.2"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2027,7 +2027,7 @@ class App(ctk.CTk):
                       command=self.deco.bubble_dialog).pack(side="right")
         grid = ctk.CTkFrame(c, fg_color="transparent")
         grid.pack(fill="x", padx=6)
-        grid.grid_columnconfigure((1, 2, 3, 4), weight=1, uniform="b")
+        grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="b")
         self.btn = {}
         # 0.49 : trois groupes nommés (Émettre, Poste, Fichiers), une ligne chacun
         groups = (("Émettre", [("tx", "ÉMISSION", self.send), ("id", "ID", self.send_cwid),
@@ -2037,18 +2037,18 @@ class App(ctk.CTk):
                   ("Fichiers", [("image", "Image…", self.choose_image), ("qsl", "IMG/QSL", self.qsl_dialog),
                                 ("dossier", "Dossier", lambda: self._open_path(RX_DIR)),
                                 ("reglages", "Réglages", lambda: self.tabs.set("Réglages"))]))
-        gfont = ctk.CTkFont(size=9, weight="bold")
+        # 0.49.2 : comme HFImage, plus de colonne d'étiquettes : les 4 boutons prennent toute la largeur
+        self._btn_fonts = (ctk.CTkFont(size=11, weight="bold"), ctk.CTkFont(size=10, weight="bold"))
         for row, (gname, spec) in enumerate(groups):
-            ctk.CTkLabel(grid, text=tr(gname).upper(), font=gfont, text_color=C_MUTED, anchor="w",
-                         width=10, height=22).grid(row=row, column=0, sticky="w", padx=(2, 4))
-            for col, (key, text, cmd) in enumerate(spec, start=1):
+            for col, (key, text, cmd) in enumerate(spec):
                 # 0.49.1 : boutons comme ceux d'HFImage : plus hauts, arrondis, liseré clair, texte 11 gras
                 b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=60, height=24, corner_radius=7,
-                                  command=cmd, font=ctk.CTkFont(size=11, weight="bold"),
+                                  command=cmd, font=self._btn_fonts[0],
                                   border_spacing=0, border_width=1)
                 b.grid(row=row, column=col, padx=2, pady=2, sticky="ew")
                 self.btn[key] = b
         self.btn_tx = self.btn["tx"]
+        grid.bind("<Configure>", lambda e: self.after_idle(self._fit_btn_fonts), add="+")
         self._style_buttons()
         r = ctk.CTkFrame(c, fg_color="transparent")
         r.pack(fill="x", padx=8, pady=(4, 1))
@@ -2071,6 +2071,24 @@ class App(ctk.CTk):
         self.tx_bar = ctk.CTkProgressBar(c, height=5, progress_color=C_TX)
         self.tx_bar.set(0)
         self.tx_bar.pack(fill="x", padx=8, pady=(3, 6))
+
+    def _fit_btn_fonts(self):
+        """0.49.2 : police 10 pour un bouton dont le texte ne tient pas en 11 (sinon il serait coupé)."""
+        import tkinter.font as tkfont
+        for b in getattr(self, "btn", {}).values():
+            try:
+                lab = b._text_label
+                w = b.winfo_width()
+                if w <= 1 or lab is None:
+                    continue
+                f11 = tkfont.Font(root=self, font=(self._btn_fonts[0].cget("family"),
+                                                   -abs(int(round(11 * b._get_widget_scaling()))), "bold"))
+                need = f11.measure(b.cget("text")) + int(18 * b._get_widget_scaling())
+                want = self._btn_fonts[1] if need > w else self._btn_fonts[0]
+                if b.cget("font") is not want:
+                    b.configure(font=want)
+            except Exception:
+                pass
 
     def _style_buttons(self):
         """Couleurs de la grille : ÉMISSION en rouge, boutons allumés en couleur d'accent."""

@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.2 — boutons sur toute la largeur
+- Comme dans HFImage, les 4 boutons de chaque ligne prennent toute la largeur : la colonne
+  ÉMETTRE / POSTE / FICHIERS est retirée (même ordre des boutons).
+- Fini le texte coupé en mode réduit (« Envoi Texte », « Log Station ») : si un texte ne tient
+  pas, ce bouton passe en police 10 au lieu de 11.
+
 ## Version 0.49.1 — boutons façon HFImage
 - Boutons de la colonne de gauche comme ceux d'HFImage : plus hauts, arrondis, liseré clair,
   texte 11 gras, un peu plus espacés ; allumés dans la couleur d'accent de l'ambiance.
