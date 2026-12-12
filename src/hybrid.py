@@ -170,6 +170,7 @@ def _ftp_connect(cfg, timeout=20):
             ftp = ftplib.FTP(timeout=timeout)
             ftp.connect(host, port)
             ftp.login(cfg.get("user", ""), cfg.get("password", ""))
+        _tolerant(ftp)
     except ftplib.error_perm as e:
         raise RuntimeError(f"connexion FTP refusée : {e} (identifiant / mot de passe ? attention aux "
                            f"majuscules et minuscules, l'identifiant doit être tapé exactement)") from e
@@ -226,6 +227,15 @@ def test_ftp(cfg):
             ftp.close()
 
 
+def _tolerant(ftp):
+    """0.48.23 : réponses du serveur avec des accents en Latin-1 (« 226 Transfert terminé ») :
+    un octet illisible devient « ? » au lieu de faire échouer l'envoi."""
+    try:
+        ftp.file = ftp.sock.makefile("r", encoding=ftp.encoding, errors="replace")
+    except Exception:
+        pass
+
+
 def prune(ftp, pattern, keep, order=None, log=None):
     """Efface du dossier courant nos anciennes images : ne garde que les `keep` plus récentes
     parmi les fichiers dont le nom suit `pattern` (expression régulière : seulement les fichiers
@@ -233,10 +243,16 @@ def prune(ftp, pattern, keep, order=None, log=None):
     order(nom) -> clé de tri (du plus ancien au plus récent ; par défaut le nom). keep <= 0 : rien."""
     if not keep or keep <= 0:
         return []
+    enc = getattr(ftp, "encoding", "utf-8")
     try:
+        # 0.48.23 : la liste peut contenir des noms en Latin-1 (« été.jpg », serveurs Windows / anciens) :
+        # elle est lue en Latin-1, qui accepte tous les octets (nos noms à nous sont en ASCII)
+        ftp.encoding = "latin-1"
         names = ftp.nlst()
-    except ftplib.all_errors:
+    except (ftplib.all_errors + (UnicodeError,)):
         return []
+    finally:
+        ftp.encoding = enc
     rx = re.compile(pattern)
     mine = sorted({n.rsplit("/", 1)[-1] for n in names if rx.fullmatch(n.rsplit("/", 1)[-1])},
                   key=order or (lambda n: n))

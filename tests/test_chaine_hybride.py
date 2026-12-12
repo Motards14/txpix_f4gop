@@ -123,6 +123,20 @@ class TestChaineHybride(unittest.TestCase):
         self.assertEqual(mine[-1], hframe.file_name("F4GOP", 1765200004, "jpg"))
 
     # ------------------------------------------------------------------ les erreurs des OM
+    def test_nom_de_fichier_accentue_sur_le_serveur(self):
+        """0.48.23 : un fichier au nom accentué en Latin-1 (« été.jpg ») dans le dossier du serveur faisait
+        échouer l'envoi après 100 % : 'utf-8' codec can't decode byte 0xe9 (ménage, liste NLST)."""
+        d = os.path.join(self.dir, "txpix")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(os.fsencode(d), b"photo \xe9t\xe9.jpg"), "wb") as fh:
+            fh.write(b"x")
+        for k in range(3):
+            hybrid.upload(self.cfg, hframe.file_name("F4GOP", 1765200700 + k, "jpg"), b"y" * 50, keep=2,
+                          call="F4GOP")
+        left = os.listdir(os.fsencode(d))
+        self.assertIn(b"photo \xe9t\xe9.jpg", left)              # jamais touché
+        self.assertEqual(len([n for n in left if n.startswith(b"F4GOP_")]), 2)
+
     def test_identifiant_majuscules(self):
         bad = self.srv.ftp_cfg("txpix", user="f4gop")                          # « F4gop » attendu
         with self.assertRaises(RuntimeError) as e:

@@ -1,5 +1,10 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.48.23 — serveurs FTP avec des noms accentués
+- Correction : « 'utf-8' codec can't decode byte 0xe9 » juste après le dépôt (100 %), quand le
+  dossier du serveur contient des fichiers aux noms accentués en Latin-1 (« été.jpg »). La liste
+  est maintenant lue sans erreur ; les réponses du serveur avec des accents ne bloquent plus.
+
 ## Version 0.48.22 — barre RX : bleu, vert, orange, rouge
 - Niveau d'entrée trop faible : la barre RX devient bleue (au lieu d'orange) ; vert = bon, orange
   = un peu fort, rouge = saturation. Le mode d'emploi a une page illustrée sur ce réglage.

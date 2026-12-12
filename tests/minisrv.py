@@ -93,7 +93,7 @@ class _FtpHandler(socketserver.StreamRequestHandler):
                 self.send("150 liste")
                 conn, _ = ls.accept()
                 with conn:
-                    conn.sendall("".join(n + "\r\n" for n in sorted(os.listdir(cwd))).encode("utf-8"))
+                    conn.sendall(b"".join(n + b"\r\n" for n in sorted(os.listdir(os.fsencode(cwd)))))
                 ls.close()
                 self.send("226 fini")
             elif cmd == "DELE":
