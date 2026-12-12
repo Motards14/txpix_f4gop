@@ -93,7 +93,8 @@ class _FtpHandler(socketserver.StreamRequestHandler):
                 self.send("150 liste")
                 conn, _ = ls.accept()
                 with conn:
-                    conn.sendall(b"".join(n + b"\r\n" for n in sorted(os.listdir(os.fsencode(cwd)))))
+                    names = sorted(os.listdir(os.fsencode(cwd))) + list(srv.extra_names)
+                    conn.sendall(b"".join(n + b"\r\n" for n in names))
                 ls.close()
                 self.send("226 fini")
             elif cmd == "DELE":
@@ -120,6 +121,7 @@ class Servers:
         self.ftp = _Ftp(("127.0.0.1", 0), _FtpHandler)
         self.ftp.root, self.ftp.user, self.ftp.password = self.root, user, password
         self.ftp.commands, self.ftp.refuse_stor = [], False
+        self.ftp.extra_names = []     # noms bruts ajoutés à la liste (ex. Latin-1, impossibles sous Windows)
         h = functools.partial(_QuietHttp, directory=self.root)
         self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
         self.http.daemon_threads = True

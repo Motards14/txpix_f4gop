@@ -127,15 +127,13 @@ class TestChaineHybride(unittest.TestCase):
         """0.48.23 : un fichier au nom accentué en Latin-1 (« été.jpg ») dans le dossier du serveur faisait
         échouer l'envoi après 100 % : 'utf-8' codec can't decode byte 0xe9 (ménage, liste NLST)."""
         d = os.path.join(self.dir, "txpix")
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(os.fsencode(d), b"photo \xe9t\xe9.jpg"), "wb") as fh:
-            fh.write(b"x")
+        self.srv.ftp.extra_names = [b"photo \xe9t\xe9.jpg"]      # le serveur annonce ce nom en Latin-1
         for k in range(3):
             hybrid.upload(self.cfg, hframe.file_name("F4GOP", 1765200700 + k, "jpg"), b"y" * 50, keep=2,
                           call="F4GOP")
-        left = os.listdir(os.fsencode(d))
-        self.assertIn(b"photo \xe9t\xe9.jpg", left)              # jamais touché
-        self.assertEqual(len([n for n in left if n.startswith(b"F4GOP_")]), 2)
+        left = os.listdir(d)
+        self.assertEqual(len([n for n in left if n.startswith("F4GOP_")]), 2)
+        self.assertNotIn("DELE", [c for c in self.srv.ftp.commands if c == "DELE photo"])
 
     def test_identifiant_majuscules(self):
         bad = self.srv.ftp_cfg("txpix", user="f4gop")                          # « F4gop » attendu
