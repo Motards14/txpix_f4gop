@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49 — nouveau look, plus lisible
+- Boutons rangés en trois groupes nommés : ÉMETTRE (ÉMISSION, ID, Envoi Texte, Txt inclus),
+  POSTE (Accord, Écoute, WAVE, Log Station), FICHIERS (Image…, IMG/QSL, Dossier, Réglages).
+- Réception : les étapes Signal › Sync › Trame › Téléch. › Image forment une frise ; chaque étape
+  s'allume en entier. Textes du panneau un cran plus grands.
+- En-tête : ce qui va bien reste discret, un problème ressort en orange plein (⚠).
+- Colonne de gauche un peu plus large. Le même look dans toutes les ambiances et en mode réduit.
+
 ## Version 0.48.23 — serveurs FTP avec des noms accentués
 - Correction : « 'utf-8' codec can't decode byte 0xe9 » juste après le dépôt (100 %), quand le
   dossier du serveur contient des fichiers aux noms accentués en Latin-1 (« été.jpg »). La liste

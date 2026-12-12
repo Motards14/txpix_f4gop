@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.48.23"
+VERSION = "0.49"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -174,7 +174,7 @@ def S(px):
     return int(round(px * UI_S))
 
 
-LAYOUT0 = {"main": 340, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
+LAYOUT0 = {"main": 380, "stations": 250, "lists": 0.53}   # « lists » : part des stations   # disposition d'origine : colonne de gauche, hauteur des listes
 THB_W, THB_H = 114, 84        # vignette de la dernière image (comme HFImage)
 WF_RANGE = {"Faible": 40.0, "Normal": 30.0, "Fort": 20.0}   # écart minimal des couleurs (dB)
 SILENT_DBFS = -90.0           # en dessous : entrée muette (poste éteint, câble débranché)
@@ -786,7 +786,12 @@ class Pill(ctk.CTkLabel):
         if state == getattr(self, "_state", None):       # 0.46.6 : rien n'a changé, pas de redessin
             return
         self._state = state
-        self.configure(text="●  " + tr(text), text_color=color)
+        if color in (C_WARN, C_TX):                      # 0.49 : un problème ressort (fond plein)
+            self.configure(text="⚠  " + tr(text), text_color="#1a1205", fg_color=color,
+                           font=ctk.CTkFont(size=12, weight="bold"))
+        else:                                            # ce qui va bien reste discret
+            self.configure(text="●  " + tr(text), text_color=color, fg_color="transparent",
+                           font=ctk.CTkFont(size=12))
 
     def refresh(self):
         if getattr(self, "_full", None):
@@ -962,6 +967,11 @@ class App(ctk.CTk):
     def __init__(self):
         diag.step("TxPix %s : lecture des réglages" % VERSION)
         self.conf, first_msg = load_conf()
+        lay = self.conf.get("layout")                # 0.49 : colonne de gauche un peu plus large, une fois
+        if not self.conf.get("layout_049"):
+            self.conf["layout_049"] = True
+            if isinstance(lay, dict) and int(lay.get("main", 0) or 0) < LAYOUT0["main"]:
+                lay["main"] = LAYOUT0["main"]
         self._listen_guard = bool(diag.listen_crashed)   # 0.48.13 : plantage à l'ouverture de la carte son
         if self._listen_guard:
             self._guard_old = (self.conf.get("in_dev"), self.conf.get("out_dev"),
@@ -1650,8 +1660,8 @@ class App(ctk.CTk):
                                    switch_width=30, switch_height=14, progress_color=C_OK,
                                    font=ctk.CTkFont(size=11))
         self.sw_rx.pack(side="right")
-        small = ctk.CTkFont(size=10)
-        bold = ctk.CTkFont(size=10, weight="bold")
+        small = ctk.CTkFont(size=11)                  # 0.49 : un cran plus grand (était 10)
+        bold = ctk.CTkFont(size=11, weight="bold")
         g = ctk.CTkFrame(c, fg_color="transparent")
         g.pack(fill="x", padx=8)
         g.grid_columnconfigure(1, weight=1)
@@ -1720,14 +1730,17 @@ class App(ctk.CTk):
         self._thumb_src = None
         mid.bind("<Configure>", lambda e: self._thumb_fit_later())
         leds = ctk.CTkFrame(c, fg_color="transparent")
-        leds.pack(padx=8, pady=(2, 0))
+        leds.pack(padx=8, pady=(3, 0))
         self.led = {}
-        for key, lbl in (("signal", "Signal"), ("sync", "Sync"), ("trame", "Trame"),
-                         ("dl", "Téléch."), ("image", "Image")):
-            dot = ctk.CTkFrame(leds, width=8, height=8, corner_radius=4, fg_color=C_OFF)
-            dot.pack(side="left", padx=(0, 2))
-            ctk.CTkLabel(leds, text=lbl, font=small, text_color=C_TEXT, height=14).pack(side="left", padx=(0, 6))
-            self.led[key] = dot
+        # 0.49 : frise Signal → Sync → Trame → Téléch. → Image : chaque étape s'allume en entier
+        steps = (("signal", "Signal"), ("sync", "Sync"), ("trame", "Trame"), ("dl", "Téléch."), ("image", "Image"))
+        for i, (key, lbl) in enumerate(steps):
+            if i:
+                ctk.CTkLabel(leds, text="›", font=small, text_color=C_MUTED, width=6, height=18).pack(side="left")
+            pill = ctk.CTkLabel(leds, text=tr(lbl), font=small, text_color=C_MUTED, fg_color=C_CARD2,
+                                corner_radius=9, height=20, padx=5)
+            pill.pack(side="left", padx=1)
+            self.led[key] = pill
         self.led_until = {}
         self.lb_rxmeta = ctk.CTkLabel(c, text=" ", text_color=C_MUTED, font=small, anchor="center", height=13)
         self.lb_rxmeta.pack(fill="x", padx=8)
@@ -1864,7 +1877,8 @@ class App(ctk.CTk):
             on = bool(color and now < until)
             if key == "signal" and not on and now - self._sig_t < 0.8 and not self.tx_busy:
                 color, on = C_OK, int(now * 3) % 2 == 0
-            self._cfg(dot, fg_color=color if on else C_OFF)
+            self._cfg(dot, fg_color=color if on else C_CARD2,
+                      text_color="#0e1a12" if on else C_MUTED)       # 0.49 : étape allumée en entier
         self._listen_line(now)
         # barres (0.23 : redessinées seulement si la valeur change)
         pb, val = self.bar["lvl"]
@@ -2013,20 +2027,26 @@ class App(ctk.CTk):
                       command=self.deco.bubble_dialog).pack(side="right")
         grid = ctk.CTkFrame(c, fg_color="transparent")
         grid.pack(fill="x", padx=6)
-        grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="b")
+        grid.grid_columnconfigure((1, 2, 3, 4), weight=1, uniform="b")
         self.btn = {}
-        spec = [("tx", "ÉMISSION", self.send), ("accord", "Accord", self.tune),
-                ("id", "ID", self.send_cwid), ("texte", "Envoi Texte", self.text_dialog),
-                ("wave", "WAVE", self.wave_dialog), ("ecoute", "Écoute", self.toggle_rx),
-                ("txtinc", "Txt inclus", self.toggle_txtinc), ("log", "Log Station", lambda: self.tabs.set("Log")),
-                ("qsl", "IMG/QSL", self.qsl_dialog), ("image", "Image…", self.choose_image),
-                ("reglages", "Réglages", lambda: self.tabs.set("Réglages")),
-                ("dossier", "Dossier", lambda: self._open_path(RX_DIR))]
-        for i, (key, text, cmd) in enumerate(spec):
-            b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=68, height=20, corner_radius=5, command=cmd,
-                              font=ctk.CTkFont(size=10, weight="bold"), border_spacing=0)
-            b.grid(row=i // 4, column=i % 4, padx=1, pady=1, sticky="ew")
-            self.btn[key] = b
+        # 0.49 : trois groupes nommés (Émettre, Poste, Fichiers), une ligne chacun
+        groups = (("Émettre", [("tx", "ÉMISSION", self.send), ("id", "ID", self.send_cwid),
+                               ("texte", "Envoi Texte", self.text_dialog), ("txtinc", "Txt inclus", self.toggle_txtinc)]),
+                  ("Poste", [("accord", "Accord", self.tune), ("ecoute", "Écoute", self.toggle_rx),
+                             ("wave", "WAVE", self.wave_dialog), ("log", "Log Station", lambda: self.tabs.set("Log"))]),
+                  ("Fichiers", [("image", "Image…", self.choose_image), ("qsl", "IMG/QSL", self.qsl_dialog),
+                                ("dossier", "Dossier", lambda: self._open_path(RX_DIR)),
+                                ("reglages", "Réglages", lambda: self.tabs.set("Réglages"))]))
+        gfont = ctk.CTkFont(size=9, weight="bold")
+        for row, (gname, spec) in enumerate(groups):
+            ctk.CTkLabel(grid, text=tr(gname).upper(), font=gfont, text_color=C_MUTED, anchor="w",
+                         width=10, height=22).grid(row=row, column=0, sticky="w", padx=(2, 4))
+            for col, (key, text, cmd) in enumerate(spec, start=1):
+                b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=60, height=22, corner_radius=5,
+                                  command=cmd, font=ctk.CTkFont(size=11 if key == "tx" else 10, weight="bold"),
+                                  border_spacing=0)
+                b.grid(row=row, column=col, padx=1, pady=(1, 2), sticky="ew")
+                self.btn[key] = b
         self.btn_tx = self.btn["tx"]
         self._style_buttons()
         r = ctk.CTkFrame(c, fg_color="transparent")
