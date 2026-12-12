@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49"
+VERSION = "0.49.1"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2042,10 +2042,11 @@ class App(ctk.CTk):
             ctk.CTkLabel(grid, text=tr(gname).upper(), font=gfont, text_color=C_MUTED, anchor="w",
                          width=10, height=22).grid(row=row, column=0, sticky="w", padx=(2, 4))
             for col, (key, text, cmd) in enumerate(spec, start=1):
-                b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=60, height=22, corner_radius=5,
-                                  command=cmd, font=ctk.CTkFont(size=11 if key == "tx" else 10, weight="bold"),
-                                  border_spacing=0)
-                b.grid(row=row, column=col, padx=1, pady=(1, 2), sticky="ew")
+                # 0.49.1 : boutons comme ceux d'HFImage : plus hauts, arrondis, liseré clair, texte 11 gras
+                b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=60, height=24, corner_radius=7,
+                                  command=cmd, font=ctk.CTkFont(size=11, weight="bold"),
+                                  border_spacing=0, border_width=1)
+                b.grid(row=row, column=col, padx=2, pady=2, sticky="ew")
                 self.btn[key] = b
         self.btn_tx = self.btn["tx"]
         self._style_buttons()
@@ -2080,14 +2081,15 @@ class App(ctk.CTk):
         if sig == getattr(self, "_btn_sig", None):
             return
         self._btn_sig = sig
-        for key, b in self.btn.items():
+        lit = lambda c: tuple(look.shade(x, 0.3) for x in (c if isinstance(c, (list, tuple)) else (c, c)))
+        for key, b in self.btn.items():                  # 0.49.1 : liseré clair de la couleur du bouton
             if key == "tx":
-                b.configure(fg_color=C_TX, hover_color=C_TX_H, text_color="#ffffff")
+                b.configure(fg_color=C_TX, hover_color=C_TX_H, text_color="#ffffff", border_color=lit(C_TX))
             elif on.get(key):
                 b.configure(fg_color=C_ACCENT, hover_color=C_ACCENT_H, text_color=C_ON_ACCENT,
-                            text={"ecoute": "Écoute ON"}.get(key, b.cget("text")))
+                            border_color=lit(C_ACCENT), text={"ecoute": "Écoute ON"}.get(key, b.cget("text")))
             else:
-                b.configure(fg_color=C_CARD2, hover_color=C_BORDER, text_color=C_TEXT,
+                b.configure(fg_color=C_CARD2, hover_color=C_BORDER, text_color=C_TEXT, border_color=lit(C_CARD2),
                             text={"ecoute": "Écoute OFF"}.get(key, b.cget("text")))
         if self.conf.get("btn_3d"):
             self._shape_buttons(self.btn.values())

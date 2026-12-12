@@ -1,5 +1,9 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.1 — boutons façon HFImage
+- Boutons de la colonne de gauche comme ceux d'HFImage : plus hauts, arrondis, liseré clair,
+  texte 11 gras, un peu plus espacés ; allumés dans la couleur d'accent de l'ambiance.
+
 ## Version 0.49 — nouveau look, plus lisible
 - Boutons rangés en trois groupes nommés : ÉMETTRE (ÉMISSION, ID, Envoi Texte, Txt inclus),
   POSTE (Accord, Écoute, WAVE, Log Station), FICHIERS (Image…, IMG/QSL, Dossier, Réglages).
