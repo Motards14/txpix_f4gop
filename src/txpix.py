@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.4"
+VERSION = "0.49.5"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -300,6 +300,8 @@ C_WARN = ("#d08a00", "#e8a317")
 C_LOW = ("#2f7de1", "#3b8ef0")             # 0.48.22 : niveau RX trop faible (bleu)
 C_PIC = ("#e6e9ee", "#0f1216")
 C_FREQ = ("#d0790a", "#ffb347")
+# 0.49.5 : couleurs du bouton ÉMISSION pendant l'envoi : préparation, attente, émission (rouge)
+TX_PHASE = {"upload": ("#d08a00", "#e8a317"), "wait": ("#6d4c9f", "#8e6cc4"), "air": ("#c62828", "#e53935")}
 C_ON_ACCENT = ("#ffffff", "#ffffff")       # texte sur la couleur d'accent
 SASH_COL = C_BORDER
 
@@ -2102,9 +2104,9 @@ class App(ctk.CTk):
         self._btn_sig = sig
         lit = lambda c: tuple(look.shade(x, 0.3) for x in (c if isinstance(c, (list, tuple)) else (c, c)))
         for key, b in self.btn.items():                  # 0.49.1 : liseré clair de la couleur du bouton
-            if key == "tx":
-                b.configure(fg_color=C_TX, hover_color=C_TX_H, text_color="#ffffff", border_color=lit(C_TX))
-            elif on.get(key):
+            if key == "tx" and getattr(self, "tx_busy", False):
+                continue                          # 0.49.5 : pendant l'envoi, couleurs de l'étape (_tx_btn_phase)
+            if on.get(key):
                 b.configure(fg_color=C_ACCENT, hover_color=C_ACCENT_H, text_color=C_ON_ACCENT,
                             border_color=lit(C_ACCENT), text={"ecoute": "Écoute ON"}.get(key, b.cget("text")))
             else:
@@ -4965,23 +4967,26 @@ class App(ctk.CTk):
         if on:
             if not hasattr(self, "_tx_btn_look"):
                 self._tx_btn_look = {k: b.cget(k) for k in ("text", "fg_color", "hover_color")}
-            b.configure(state="normal", text=tr("■ ARRÊTER"), fg_color="#c62828", hover_color="#e53935",
-                        command=self.stop_tx)
+            # 0.49.5 : préparation en orange ; rouge seulement quand le poste émet (_tx_btn_phase « air »)
+            b.configure(state="normal", text=tr("■ ARRÊTER"), fg_color=TX_PHASE["upload"][0],
+                        hover_color=TX_PHASE["upload"][1], text_color="#ffffff", command=self.stop_tx)
+            self._fit_btn_fonts()
         else:
             look = getattr(self, "_tx_btn_look", None)
-            if look:
-                b.configure(command=self.send, **look)
-            b.configure(state="normal")
+            b.configure(command=self.send, text=(look or {}).get("text", tr("ÉMISSION")), state="normal")
+            self._btn_sig = None                  # 0.49.5 : retour à la couleur des autres boutons
+            self._style_buttons()
+            self._fit_btn_fonts()
 
     def _tx_btn_phase(self, text, kind):
         """0.48.9 : le bouton ■ ARRÊTER montre où en est l'envoi (dépôt, attente, émission)."""
         if not self.tx_busy:
             return
-        col = {"upload": ("#d08a00", "#e8a317"), "wait": ("#6d4c9f", "#8e6cc4"),
-               "air": ("#c62828", "#e53935")}[kind]
+        col = TX_PHASE[kind]
         b = self.btn_tx
         if b.cget("text") != text:
-            b.configure(text=text, fg_color=col, hover_color=col)
+            b.configure(text=text, fg_color=col[0], hover_color=col[1], text_color="#ffffff")
+            self._fit_btn_fonts()                 # 0.49.5 : texte plus long : police 10 si besoin
 
     def send(self):
         if self.tx_busy:

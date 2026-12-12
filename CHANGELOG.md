@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.5 — ÉMISSION rouge seulement en émission
+- Au repos, le bouton ÉMISSION a la même couleur que les autres boutons.
+- Pendant l'envoi : orange pour la préparation (« ■ ARRÊTER », « ■ Dépôt X % », « ■ Vérification »),
+  violet pour « ■ Fréquence occupée », rouge seulement quand le poste émet (« ■ EN ÉMISSION »).
+- Texte plus long que le bouton : police 10, rien n'est coupé.
+
 ## Version 0.49.4 — vrais boutons en relief (3D)
 - « Boutons en relief (3D) » (Réglages → Apparence) donne maintenant de vrais boutons en relief,
   comme ceux d'HFImage : moitié haute brillante, dégradé vers le bas, liseré clair, coins arrondis.
