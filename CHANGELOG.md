@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.4 — vrais boutons en relief (3D)
+- « Boutons en relief (3D) » (Réglages → Apparence) donne maintenant de vrais boutons en relief,
+  comme ceux d'HFImage : moitié haute brillante, dégradé vers le bas, liseré clair, coins arrondis.
+  Plus clairs au survol, enfoncés quand on clique. Avant, la case ne changeait presque rien.
+- Pour les 12 boutons de la colonne de gauche et les 3 boutons du bas (Mode complet, Carte, Réglages).
+  Case décochée : les boutons restent comme avant.
+
 ## Version 0.49.3 — Sites des stations : la bonne vignette
 - Quand une station reçoit une nouvelle image, sa vignette est bien refaite. Avant, la vignette
   restait l'ancienne image (même après « Actualiser ») alors qu'un clic ouvrait la nouvelle ;

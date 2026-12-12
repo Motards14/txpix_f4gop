@@ -14,7 +14,7 @@ if not WIN:
     _pa = [(p, '.') for p in ('/usr/lib/x86_64-linux-gnu/libportaudio.so.2', '/usr/lib/libportaudio.so.2')
            if _os.path.exists(p)][:1]
 from PyInstaller.utils.hooks import collect_data_files
-MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'sites', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg', 'wizard', 'msgwin', 'diag', 'pavariant', 'webcam', 'news', 'report', 'hosts']   # modules de TxPix (src/*.py)
+MODULES = ['audio', 'bubbles', 'buildinfo', 'channel', 'clocktz', 'datadir', 'decodlg', 'dsp', 'fec', 'hframe', 'hybrid', 'i18n', 'i18n_ru', 'i18n_txpix', 'i18n_zh', 'imageview', 'imgfmt', 'lang', 'look', 'modem', 'netssl', 'prefixes', 'presence', 'qrmfilter', 'qsl', 'qsldlg', 'radio', 'radiodlg', 'riglist', 'rxokmap', 'selftest', 'sites', 'tci', 'trafic', 'translate', 'txedit', 'updater', 'wavtext', 'websync', 'wftdlg', 'wizard', 'msgwin', 'diag', 'pavariant', 'webcam', 'news', 'report', 'hosts', 'btn3d']   # modules de TxPix (src/*.py)
 _datas = [('carte.bin', '.'), ('txpix.ico', '.'), ('txpix.png', '.'), ('logo_txpix.png', '.'), ('essai_txpix.jpg', '.'), ('hommage_w3wvg.jpg', '.'), ('../CHANGELOG.md', '.'), ('LICENSE.txt', '.'),
           ('LISEZMOI.txt', '.'), ('TxPix_mode_emploi.pdf', '.'), ('TxPix_user_manual_EN.pdf', '.'), ('emoji/*.png', 'emoji')]
 _datas += collect_data_files('customtkinter') + collect_data_files('certifi') + collect_data_files('tkinterdnd2')

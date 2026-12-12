@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.3"
+VERSION = "0.49.4"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -2039,10 +2039,11 @@ class App(ctk.CTk):
                                 ("reglages", "Réglages", lambda: self.tabs.set("Réglages"))]))
         # 0.49.2 : comme HFImage, plus de colonne d'étiquettes : les 4 boutons prennent toute la largeur
         self._btn_fonts = (ctk.CTkFont(size=11, weight="bold"), ctk.CTkFont(size=10, weight="bold"))
+        BtnCls = self._btn_cls()                  # 0.49.4 : vrais boutons en relief si « 3D » est coché
         for row, (gname, spec) in enumerate(groups):
             for col, (key, text, cmd) in enumerate(spec):
                 # 0.49.1 : boutons comme ceux d'HFImage : plus hauts, arrondis, liseré clair, texte 11 gras
-                b = ctk.CTkButton(grid, text=lang.i18n.tr_short(text), width=60, height=24, corner_radius=7,
+                b = BtnCls(grid, text=lang.i18n.tr_short(text), width=60, height=24, corner_radius=7,
                                   command=cmd, font=self._btn_fonts[0],
                                   border_spacing=0, border_width=1)
                 b.grid(row=row, column=col, padx=2, pady=2, sticky="ew")
@@ -2111,6 +2112,13 @@ class App(ctk.CTk):
                             text={"ecoute": "Écoute OFF"}.get(key, b.cget("text")))
         if self.conf.get("btn_3d"):
             self._shape_buttons(self.btn.values())
+
+    def _btn_cls(self):
+        """0.49.4 : bouton dessiné en relief (btn3d) quand « Boutons en relief (3D) » est coché."""
+        if self.conf.get("btn_3d"):
+            import btn3d
+            return btn3d.Btn3D
+        return ctk.CTkButton
 
     def _picture_tab(self, tab, text):
         # 0.29 : afficheur d'HFImage (GIF animés joués, zoom à la molette, édition à la souris en TX)
@@ -7147,12 +7155,13 @@ class App(ctk.CTk):
         b = ctk.CTkFrame(f, fg_color="transparent")
         b.pack(side="bottom", fill="x", padx=(4, 0), pady=(0, 2), before=m)
         b.grid_columnconfigure((0, 1, 2), weight=1, uniform="c")
-        ctk.CTkButton(b, text="Mode complet", height=28, fg_color=C_ACCENT,
+        BtnCls = self._btn_cls()
+        BtnCls(b, text="Mode complet", height=28, fg_color=C_ACCENT, text_color=C_ON_ACCENT,
                       font=ctk.CTkFont(size=12, weight="bold"),
                       command=lambda: self.set_compact(False)).grid(row=0, column=0, sticky="ew", padx=(0, 3))
-        ctk.CTkButton(b, text="Carte", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+        BtnCls(b, text="Carte", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                       command=self.open_map).grid(row=0, column=1, sticky="ew", padx=3)
-        ctk.CTkButton(b, text="Réglages", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
+        BtnCls(b, text="Réglages", height=28, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                       command=lambda: (self.set_compact(False), self.tabs.set("Réglages"))).grid(
             row=0, column=2, sticky="ew", padx=(3, 0))
         self.cmp_pw.pack(side="top", fill="both", expand=True)     # après le message et les boutons
