@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.6"
+VERSION = "0.49.7"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3921,7 +3921,7 @@ class App(ctk.CTk):
         self._update_pills()
 
     def log(self, txt):
-        line = time.strftime("%H:%M:%S  ") + tr(txt) + "\n"
+        line = time.strftime("%H:%M:%S  ") + i18n.units(tr(txt)) + "\n"
         diag.journal(line)                        # 0.47.2 : Journal gardé dans TxPix_journal.txt
         self.logbox.insert("end", line)
         self.logbox.see("end")
@@ -5311,7 +5311,8 @@ class App(ctk.CTk):
                 finally:
                     rig._side_hint = None
                 time.sleep(0.1)
-            self.ui(self.log, "DATA auto : %s (%s s)." % (msg.rstrip(". "), ("%.1f" % (time.time() - t0)).replace(".", ",")))
+            self.ui(self.log, tr("DATA auto : %s (%s s).") % (tr(msg.rstrip(". ")),
+                                                             ("%.1f" % (time.time() - t0)).replace(".", ",")))
             return m
         except Exception as e:
             self.ui(self.log, "DATA auto : %s" % e)

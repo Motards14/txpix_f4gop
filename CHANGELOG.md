@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.7 — Journal en anglais propre (KT4JW)
+- La ligne « DATA auto : … passé en PKTLSB par Hamlib » est traduite (elle restait en français).
+- En anglais : « kB » / « MB » au lieu de « ko » / « Mo », point décimal (« 0.2 s », « 7.058 MHz »)
+  et « Online: » sans espace avant les deux-points. Autres langues : « kB » ; la virgule reste là où
+  elle est d'usage. Les liens et les noms de fichiers ne sont pas touchés. Merci à KT4JW.
+
 ## Version 0.49.6 — le Journal dit ce qui s'est passé à la réception
 - Annonce entendue mais pas décodée (par exemple deux stations en même temps) : « Annonce entendue
   à 12:08:26 mais pas décodée (deux stations en même temps, ou brouillage ?) ». Seulement pour une

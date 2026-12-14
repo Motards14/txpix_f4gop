@@ -2208,6 +2208,24 @@ def _one(s, depth=0):
     return s
 
 
+_DEC_POINT = ("en", "zh")                        # langues au point décimal (les autres : virgule)
+
+
+def units(s):
+    """TxPix 0.49.7 (KT4JW) : unités et décimales d'une ligne du Journal dans la langue choisie :
+    « 35 ko » -> « 35 kB », « 0,2 s » -> « 0.2 s », « 7,058 MHz » -> « 7.058 MHz » (anglais, chinois),
+    « Online : » -> « Online: ».
+    Seuls les nombres suivis d'une unité sont touchés (pas les liens ni les noms de fichiers)."""
+    if not isinstance(s, str) or _lang == "fr":
+        return s
+    s = re.sub(r"(?<=\d) (ko|Mo)\b", lambda m: " " + tr(m.group(1)), s)
+    s = re.sub(r" :(?=\s)", ":", s)               # « Online : » -> « Online: » (espace à la française)
+    if _lang in _DEC_POINT:
+        s = re.sub(r"(?<![\d,.])(\d+),(\d+)(?= ?(?:s|秒|ms|ko|Mo|kB|MB|KB|MHz|kHz|Hz|dB|dBFS|%)(?![\w]))",
+                   r"\1.\2", s)
+    return s
+
+
 def tr(s):
     """Traduit un texte de l'interface (texte entier, sinon ligne par ligne)."""
     if not isinstance(s, str) or _lang == "fr":
