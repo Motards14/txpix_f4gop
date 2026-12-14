@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.5"
+VERSION = "0.49.6"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1087,6 +1087,10 @@ class App(ctk.CTk):
         self.rx_peak = 0.0
         self.rx_dbfs = None
         self.rx_demod = None
+        # 0.49.6 : (crc, taille) -> (indicatif, heure de la 1re annonce, heure du dernier « même image »)
+        self.seen_from = {}
+        self._rx_frames = []              # 0.49.6 : trames décodées (démodulateur, position, durée)
+        self._miss_logged = 0.0           # 0.49.6 : dernière ligne « annonce entendue mais pas décodée »
         self.rig_smeter = None
         self.last_snr = None
         self._imgs = {}
@@ -6257,6 +6261,7 @@ class App(ctk.CTk):
                 if len(y):                        # 0.42 : jamais de morceau vide au décodeur
                     for fr in demod.feed(y):
                         self._on_frame(fr, None, wf.snr(fc + fr["freq_offset"], fr.get("seconds") or modem.frame_seconds(baud)))
+                self._check_missed(demod)
             except _SkipDecode:
                 pass
             except Exception as e:
@@ -6264,6 +6269,34 @@ class App(ctk.CTk):
             self.rx_busy += time.perf_counter() - t_busy   # 0.44.3 : pour « Mesurer la vitesse »
             self.rx_chunks += 1 + len(more)
             time.sleep(0.002)                     # 0.44.3 : on laisse la main à l'affichage (clics)
+
+    MISS_WAIT = 20          # 0.49.6 : une répétition (2×, 3×) peut encore réussir pendant ce temps
+    MISS_GAP = 30           # au plus une ligne « non décodée » toutes les 30 s
+
+    def _check_missed(self, demod):
+        """0.49.6 (W0TTP) : une annonce entendue (synchro presque parfaite) mais pas décodée, dont
+        aucune répétition (2×, 3×) n'a été décodée, est notée dans le Journal (deux stations en même
+        temps ?). Ce que l'autre station a envoyé au même moment ne la cache pas."""
+        now = time.time()
+        old = [m for m in demod.missed if now - m[0] >= self.MISS_WAIT]
+        if not old:
+            return
+        demod.missed = [m for m in demod.missed if now - m[0] < self.MISS_WAIT]
+        frames = [(pos, sec) for d, pos, sec in self._rx_frames
+                  if d == id(demod) and pos is not None and sec]
+
+        def repetition(pos):
+            """Une autre copie de la même annonce (2×, 3× : exactement une ou deux trames d'écart),
+            avant ou après, a été décodée : l'image n'est pas perdue. Une trame d'une autre station
+            (même en même temps) ne compte pas."""
+            return any(abs(abs(p - pos) - k * sec) < 0.1 for p, sec in frames for k in (1, 2))
+
+        lost = [m for m in old if not repetition(m[1])]
+        if not lost or now - self._miss_logged < self.MISS_GAP:
+            return
+        self._miss_logged = now
+        self.q.put(("log", tr("Annonce entendue à {0} mais pas décodée (deux stations en même temps, "
+                              "ou brouillage ?).").format(time.strftime("%H:%M:%S", time.localtime(lost[-1][0])))))
 
     def _text_done(self, call, text, snr, local):
         """Message complet (une trame, ou les morceaux rassemblés) : affiché, accusé de réception."""
@@ -6312,6 +6345,9 @@ class App(ctk.CTk):
     def _on_frame(self, fr, local, snr=None):
         if local is None:
             self._last_frame_t = time.time()      # 0.44.7 : « Attendre fréquence libre »
+            # 0.49.6 : position dans le flux, pour reconnaître les répétitions d'une annonce ratée
+            self._rx_frames = (self._rx_frames + [
+                (id(self.rx_demod), fr.get("time"), fr.get("seconds"))])[-30:]
         try:
             ann = hframe.decode(fr["payload"])
         except Exception as e:
@@ -6338,8 +6374,16 @@ class App(ctk.CTk):
         self.ui(self._note_loc, call, ann.get("loc"))
         self.ui(self._add_station, call, snr)
         if time.time() - self.seen.get(key, 0) < 600:
+            # 0.49.6 (W0TTP) : on le dit, sauf pour les répétitions (2×, 3×) de la même annonce
+            # et une seule ligne par nouvel envoi (pas une par copie d'un renvoi en 2× ou 3×)
+            first, now = self.seen_from.get(key), time.time()
+            if first and now - first[1] > 40 and now - first[2] > 40:
+                self.seen_from[key] = (first[0], first[1], now)
+                self.ui(self.log, tr("Même image que celle reçue à {0} de {1} : pas retéléchargée.")
+                        .format(time.strftime("%H:%M", time.localtime(first[1])), first[0]))
             return
         self.seen[key] = time.time()
+        self.seen_from[key] = (call, time.time(), time.time())
         self.ui(self.lb_from.configure, text=call)
         self.ui(self._rx_meta, "Annonce de %s  ·  %s  ·  %s" % (
             call, snr_txt, time.strftime("%H:%M:%S")))

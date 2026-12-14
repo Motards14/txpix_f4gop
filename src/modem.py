@@ -269,6 +269,9 @@ class _Channel:
 SYNC_MIN = 0.78          # 0.46 : 25 bits sur 32 (avant 24) : 2,5 fois moins d'essais dans le bruit
 # mot de synchro presque parfait : une vraie trame est là (bruit seul : 0,88 au plus sur le banc)
 SYNC_STRONG = 0.94
+# 0.49.6 : « annonce entendue mais pas décodée » : synchro presque parfaite (bruit seul : 0 en 10 min ;
+# 0,88 donnait 1 à 3 fausses alertes en 5 min)
+SYNC_MISSED = SYNC_STRONG
 
 # TxPix 0.44.5 : temps passé dans chaque partie du décodeur (« Mesurer la vitesse »)
 import time as _time
@@ -286,6 +289,8 @@ class StreamDemod:
         self.recent = []          # (temps, payload) pour eliminer les doublons
         self.last_sync = 0.0
         self.last_strong = 0.0    # TxPix 0.44.7 : dernier mot de synchro presque parfait
+        # TxPix 0.49.6 : vraies trames (synchro forte) non décodées : (heure, position en s dans le flux)
+        self.missed = []
 
     def feed(self, audio):
         if not len(audio):                        # 0.42 : morceau vide (coupe-QRM) : rien à faire
@@ -297,6 +302,9 @@ class StreamDemod:
             PROF["mélange"] += _time.perf_counter() - t
             found += self._search(ch, off)
         found.sort(key=lambda r: r["time"])
+        if self.missed and found:                 # 0.49.6 : la même trame décodée sur un autre canal
+            tol = 8.0 / self.baud
+            self.missed = [m for m in self.missed if all(abs(r["time"] - m[1]) > tol for r in found)]
         out = []
         for r in found:
             if any(abs(r["time"] - t) < 1.0 and r["payload"] == p for t, p in self.recent):
@@ -394,6 +402,8 @@ class StreamDemod:
             if payload is None:
                 payload = self._combine(ch, ch.base + n0, soft, nb)
             if payload is None:
+                if agree >= SYNC_MISSED:          # 0.49.6 : vraie trame entendue mais pas décodée
+                    self.missed = self.missed[-20:] + [(_time.time(), (ch.base + n0) / (SPS_RX * self.baud))]
                 continue
             PROF["n_trames"] += 1
             taken.append(n0)

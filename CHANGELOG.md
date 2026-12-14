@@ -1,5 +1,15 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.6 — le Journal dit ce qui s'est passé à la réception
+- Annonce entendue mais pas décodée (par exemple deux stations en même temps) : « Annonce entendue
+  à 12:08:26 mais pas décodée (deux stations en même temps, ou brouillage ?) ». Seulement pour une
+  vraie annonce (aucune fausse alerte en 10 min de bruit), pas si une autre copie de la même
+  annonce (2×, 3×) est décodée, et au plus une ligne toutes les 30 s. Dit aussi quand l'autre station
+  (ou un Rx OK, un texte) est décodée au même moment : seule une répétition de l'annonce compte.
+- Même image renvoyée : « Même image que celle reçue à 12:07 de KT4JW : pas retéléchargée. »
+  Une seule ligne par renvoi, même en 2× ou 3×. Avant, rien n'était écrit et l'OM croyait l'avoir
+  ratée. Merci à W0TTP.
+
 ## Version 0.49.5 — ÉMISSION rouge seulement en émission
 - Au repos, le bouton ÉMISSION a la même couleur que les autres boutons.
 - Pendant l'envoi : orange pour la préparation (« ■ ARRÊTER », « ■ Dépôt X % », « ■ Vérification »),
