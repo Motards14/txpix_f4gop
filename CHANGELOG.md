@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.8 — indicatifs longs, son des annonces ratées (W0TTP)
+- Indicatif de plus de 10 caractères (« N9RYT/WAYNE ») : les images n'étaient jamais reçues (erreur 404).
+  L'annonce ne transporte que 10 caractères : les autres stations cherchaient N9RYTWAYN_…jpg alors que
+  le fichier déposé s'appelait N9RYTWAYNE_…jpg. Le fichier porte maintenant le nom de l'annonce.
+- Annonce entendue mais pas décodée : TxPix garde 15 s du son reçu (TxPix_annonce_ratee_….wav, dans le
+  dossier Diagnostic, les 5 derniers) et le rapport pour F4GOP les contient. F4GOP peut ainsi écouter et
+  rejouer l'annonce ratée pour trouver pourquoi. Merci à W0TTP.
+
 ## Version 0.49.7 — Journal en anglais propre (KT4JW)
 - La ligne « DATA auto : … passé en PKTLSB par Hamlib » est traduite (elle restait en français).
 - En anglais : « kB » / « MB » au lieu de « ko » / « Mo », point décimal (« 0.2 s », « 7.058 MHz »)

@@ -64,6 +64,7 @@ class Journal(unittest.TestCase):
         app.seen, app.seen_from = {}, {}
         app._miss_logged, app._last_frame_t = 0.0, 0.0
         app._rx_frames, app.rx_demod = [], None
+        app._save_miss_wav = lambda *a: ""           # 0.49.8 : le son est vérifié dans SonRate
         self.app = app
 
     class D:
@@ -136,6 +137,44 @@ class Journal(unittest.TestCase):
         for _ in range(3):
             app._on_frame(fr, None, 20.0)
         self.assertEqual(sum("pas retéléchargée" in t for t in app.logs), 1, app.logs)
+
+
+class SonRate(unittest.TestCase):
+    """0.49.8 (W0TTP) : le son d'une annonce ratée est gardé en WAV (5 au plus) et mis dans le rapport."""
+
+    def test_wav_garde_et_rapport(self):
+        import collections
+        import tempfile
+        import wave
+
+        import diag
+        import report
+        import txpix
+        d = tempfile.mkdtemp()
+        old = diag.DIR
+        diag.DIR = d
+        try:
+            app = txpix.App.__new__(txpix.App)
+            logs = []
+
+            class Q:
+                def put(q, item):
+                    logs.append(item[1])
+            app.q = Q()
+            app.rx_hist = collections.deque(np.full(1200, 0.1, np.float32) for _ in range(400))   # 40 s
+            now = time.time()
+            for k in range(7):
+                name = app._save_miss_wav(now, now - 31 + k)
+                self.assertTrue(name.startswith("TxPix_annonce_ratee_"), logs)
+            with wave.open(os.path.join(d, name)) as w:
+                self.assertEqual(w.getframerate(), modem.FS)
+                self.assertEqual(w.getnframes(), 15 * modem.FS)
+            wavs = [f for f in os.listdir(d) if f.endswith(".wav")]
+            self.assertEqual(len(wavs), 5)
+            path, put = report.build({"call": "W0TTP"}, {}, d, d)
+            self.assertEqual(len([f for f in put if f.endswith(".wav")]), 5)
+        finally:
+            diag.DIR = old
 
 
 if __name__ == "__main__":

@@ -186,6 +186,11 @@ def locator_latlon(loc):
     return lat, lon
 
 
+def frame_call(callsign):
+    """0.49.8 (N9RYT/WAYNE) : l'indicatif tel que l'annonce le transporte (A-Z 0-9 /, 10 caractères)."""
+    return "".join(ch for ch in (callsign or "").upper().strip() if ch in _CALLSET[1:])[:10]
+
+
 def file_call(callsign):
     """Indicatif tel qu'il apparait dans le nom du fichier (lettres et chiffres)."""
     return "".join(c for c in callsign.upper() if c.isalnum()) or "NOCALL"

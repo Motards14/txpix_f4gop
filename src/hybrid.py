@@ -83,7 +83,10 @@ def _dpapi(data: bytes, encrypt: bool) -> bytes:
 def remote_name(callsign: str, fmt: str, filename: str = "") -> str:
     """Nom sur le serveur : INDICATIF_date_heure.ext ; un fichier garde son nom d'origine
     (INDICATIF_date_heure_TEST.mp4) : le lien public s'ouvre directement dans un navigateur."""
-    call = "".join(c for c in callsign.upper() if c.isalnum()) or "NOCALL"
+    # 0.49.8 (N9RYT/WAYNE) : les 10 caractères que transporte l'annonce, sinon les autres stations
+    # cherchent N9RYTWAYN_… alors que le fichier s'appelle N9RYTWAYNE_… (erreur 404)
+    import hframe
+    call = hframe.file_call(hframe.frame_call(callsign))
     stamp = time.strftime('%Y%m%d_%H%M%S', time.gmtime())
     if filename:
         return f"{call}_{stamp}_{safe_name(filename)}"

@@ -99,6 +99,13 @@ def build(info, conf, diag_dir, out_dir, extra=()):
             if os.path.isfile(p):
                 z.write(p, base)
                 put.append(base)
+        import glob                                   # 0.49.8 : sons des annonces ratées (5 au plus)
+        for p in sorted(glob.glob(os.path.join(diag_dir, "TxPix_annonce_ratee_*.wav")))[-5:]:
+            try:                                      # effacé entre-temps (5 gardés au plus)
+                z.write(p, os.path.basename(p))
+                put.append(os.path.basename(p))
+            except OSError:
+                pass
         for p, base in extra:                         # 0.48.14 : journal de Hamlib (rigctld)…
             try:
                 if p and os.path.isfile(p):

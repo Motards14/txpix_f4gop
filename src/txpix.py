@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.7"
+VERSION = "0.49.8"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -6296,8 +6296,49 @@ class App(ctk.CTk):
         if not lost or now - self._miss_logged < self.MISS_GAP:
             return
         self._miss_logged = now
+        t0 = lost[-1][0]
         self.q.put(("log", tr("Annonce entendue à {0} mais pas décodée (deux stations en même temps, "
-                              "ou brouillage ?).").format(time.strftime("%H:%M:%S", time.localtime(lost[-1][0])))))
+                              "ou brouillage ?).").format(time.strftime("%H:%M:%S", time.localtime(t0)))))
+        name = self._save_miss_wav(now, t0)
+        if name:
+            self.q.put(("log", tr("Son de cette annonce gardé pour F4GOP : {0} (dans le rapport).").format(name)))
+
+    MISS_KEEP = 5            # 0.49.8 : sons d'annonces ratées gardés (les plus récents)
+
+    def _save_miss_wav(self, now, t0):
+        """0.49.8 (W0TTP) : 15 s du son reçu autour d'une annonce ratée (12 s avant, 3 s après le moment
+        où elle a été repérée), en WAV dans le dossier Diagnostic, pour que F4GOP l'écoute et la rejoue."""
+        try:
+            import glob
+            import wave
+            folder = diag.DIR or DATA_DIR
+            blocks = list(self.rx_hist)
+            if not blocks:
+                return ""
+            audio = np.concatenate(blocks)
+            back = int((now - t0) * modem.FS)                 # échantillons reçus depuis l'annonce
+            end = max(0, len(audio) - back + 3 * modem.FS)
+            start = max(0, end - 15 * modem.FS)
+            seg = audio[start:end]
+            if len(seg) < modem.FS:
+                return ""
+            name = "TxPix_annonce_ratee_%s.wav" % time.strftime("%Y%m%d_%H%M%S", time.localtime(t0))
+            os.makedirs(folder, exist_ok=True)
+            with wave.open(os.path.join(folder, name), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(modem.FS)
+                w.writeframes(np.clip(seg * 32767, -32767, 32767).astype("<i2").tobytes())
+            old = sorted(glob.glob(os.path.join(folder, "TxPix_annonce_ratee_*.wav")))
+            for f in old[:-self.MISS_KEEP]:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+            return name
+        except Exception as e:                                # jamais de souci pour l'écoute
+            self.q.put(("log", tr("Son de l'annonce ratée non gardé : {0}").format(e)))
+            return ""
 
     def _text_done(self, call, text, snr, local):
         """Message complet (une trame, ou les morceaux rassemblés) : affiché, accusé de réception."""
