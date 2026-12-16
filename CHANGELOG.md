@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.9 — plus de fausse « Erreur » à la fermeture (W0TTP)
+- Pendant la relance après une mise à jour (ou à la fermeture), le Journal affichait parfois
+  « Erreur : can't invoke "winfo" command: application has been destroyed », et un fichier de plantage
+  était écrit. Ce n'était pas un vrai problème : la cascade voulait se redessiner alors que la fenêtre
+  était déjà fermée. TxPix arrête maintenant de rafraîchir la fenêtre avant de la fermer. Merci à W0TTP.
+
 ## Version 0.49.8 — indicatifs longs, son des annonces ratées (W0TTP)
 - Indicatif de plus de 10 caractères (« N9RYT/WAYNE ») : les images n'étaient jamais reçues (erreur 404).
   L'annonce ne transporte que 10 caractères : les autres stations cherchaient N9RYTWAYN_…jpg alors que

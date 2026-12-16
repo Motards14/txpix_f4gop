@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.8"
+VERSION = "0.49.9"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1181,6 +1181,10 @@ class App(ctk.CTk):
     def _tk_error(self, exc, val, tb):
         """0.47.2 : erreur dans un clic ou un rafraîchissement : notée dans TxPix_plantage.txt."""
         txt = "".join(traceback.format_exception(exc, val, tb))
+        # 0.49.9 (W0TTP) : pendant la fermeture (relance après mise à jour), un rafraîchissement en
+        # retard trouve la fenêtre déjà détruite : sans danger, pas d'« Erreur » dans le Journal.
+        if getattr(self, "_closing", False) or "application has been destroyed" in str(val):
+            return
         diag.crash_text("Erreur dans l'interface", txt)
         try:
             self.log("Erreur : %s" % val)
@@ -7011,6 +7015,8 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------------ boucle
     def _poll(self):
+        if getattr(self, "_closing", False):      # 0.49.9 (W0TTP) : fenêtre en train de se fermer
+            return
         k = 0
         try:
             while k < 300:
@@ -7629,6 +7635,7 @@ class App(ctk.CTk):
         self.on_close()
 
     def on_close(self, destroy=True):
+        self._closing = True                      # 0.49.9 (W0TTP) : plus de rafraîchissement après
         diag.step(diag.END_STEP)                  # 0.48.13 : pas un plantage
         try:                                      # 0.48.6 : place de « Sites des stations » retenue
             w = getattr(self, "sites_win", None)
