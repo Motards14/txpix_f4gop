@@ -109,5 +109,39 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(updater.cleanup(), "ok")
 
 
+class TestScriptSansCodage(unittest.TestCase):
+    """0.49.11 (G8IC) : « Update failed : unknown encoding: ascii ». Le script de remplacement doit
+    s'écrire même si Python ne peut pas charger le module encodings.ascii à ce moment-là."""
+
+    def test_encodings_ascii_introuvable(self):
+        import importlib.abc
+        from unittest import mock
+
+        class Bloque(importlib.abc.MetaPathFinder):
+            def find_spec(self, name, path, target=None):
+                if name == "encodings.ascii":
+                    raise ImportError("bloqué pour l'essai")
+
+        gardé = sys.modules.pop("encodings.ascii", None)
+        bloque = Bloque()
+        sys.meta_path.insert(0, bloque)
+        try:
+            for win, nom, fin in ((True, "maj_txpix.bat", b"\r\n"), (False, "maj_txpix.sh", b"\n")):
+                with mock.patch.object(updater, "WIN", win), mock.patch.object(updater.subprocess, "Popen"), \
+                        mock.patch.object(updater.os, "chmod"):
+                    updater.install("nouveau", pid=1, app="app")
+                with open(os.path.join(updater.work_dir(), nom), "rb") as f:
+                    data = f.read()
+                self.assertIn(b"TxPix F4GOP", data)
+                self.assertTrue(data.endswith(fin))
+                if win:
+                    self.assertNotIn(b"\r\r", data)
+                    self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
+        finally:
+            sys.meta_path.remove(bloque)
+            if gardé is not None:
+                sys.modules["encodings.ascii"] = gardé
+
+
 if __name__ == "__main__":
     unittest.main()

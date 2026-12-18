@@ -332,17 +332,20 @@ def install(new_folder, pid=None, app=None):
         except OSError:
             pass
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    # 0.49.11 (G8IC) : le script est écrit en octets. Avec open(..., encoding="ascii"), Python devait
+    # charger le module encodings.ascii depuis _internal à ce moment-là ; chez G8IC ce chargement a raté :
+    # « Update failed : unknown encoding: ascii ». str.encode("ascii") n'a besoin d'aucun module.
     if WIN:
         script = os.path.join(work, "maj_txpix.bat")
-        with open(script, "w", encoding="ascii", newline="\r\n") as f:
-            f.write(WIN_SCRIPT)
+        with open(script, "wb") as f:
+            f.write(WIN_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
         flags = 0x08000000 | 0x00000200                    # sans fenêtre | nouveau groupe
         subprocess.Popen(["cmd", "/c", script, pid, new_folder, app, work], env=env,
                          cwd=work, close_fds=True, creationflags=flags)
     else:
         script = os.path.join(work, "maj_txpix.sh")
-        with open(script, "w", encoding="ascii") as f:
-            f.write(LINUX_SCRIPT)
+        with open(script, "wb") as f:
+            f.write(LINUX_SCRIPT.encode("ascii"))
         os.chmod(script, 0o755)
         subprocess.Popen(["/bin/sh", script, pid, new_folder, app, work], env=env, cwd=work,
                          close_fds=True, start_new_session=True)

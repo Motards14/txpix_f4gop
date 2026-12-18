@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.11 — mise à jour automatique plus sûre (G8IC)
+- Chez certains, la mise à jour s'arrêtait après le téléchargement avec « Update failed : unknown
+  encoding: ascii ». Le petit fichier qui remplace le programme est maintenant écrit autrement : ce
+  message ne peut plus arriver. Si l'installation échoue quand même, TxPix propose d'ouvrir la page de
+  téléchargement pour installer la nouvelle version à la main. Merci à G8IC.
+
 ## Version 0.49.10 — bouton OK toujours visible dans « Poste radio » (G8IC)
 - Avec « Commandes CAT personnalisées (comme EasyPal) », la fenêtre Poste radio devenait trop haute :
   sur un portable, les boutons OK et Annuler étaient sous le bas de l'écran. Ils sont maintenant juste

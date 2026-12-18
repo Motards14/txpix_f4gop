@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.10"
+VERSION = "0.49.11"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -3576,7 +3576,14 @@ class App(ctk.CTk):
         try:
             updater.install(folder)
         except Exception as e:
-            self._update_failed(str(e))
+            # 0.49.11 (G8IC) : si l'installation échoue, proposer la page de téléchargement
+            err = str(e)
+            self.btn_upd.configure(state="normal")
+            self.lb_banner.configure(text=tr("Mise à jour impossible"))
+            self.log(tr("Mise à jour impossible") + " : " + err)
+            if messagebox.askyesno("TxPix", tr("Mise à jour impossible") + " :\n" + err + "\n\n"
+                                   + tr("Ouvrir la page de téléchargement ?")):
+                webbrowser.open(updater.PAGE_URL)
             return
         self.on_close(destroy=False)
         self.destroy()
