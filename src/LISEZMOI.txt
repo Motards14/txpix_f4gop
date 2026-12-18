@@ -1,5 +1,5 @@
-TxPix F4GOP  -  version 0.49.9
-============================
+TxPix F4GOP  -  version 0.49.10
+=============================
 
 (anciennement GMSKPix : réglages, images et fichiers WAV de GMSKPix sont repris tout seuls
 au premier lancement de TxPix ; le mode radio reste le GMSK, compatible avec GMSKPix.)

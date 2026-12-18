@@ -32,7 +32,7 @@ class RadioDialog(tk.Toplevel):
         self.app = app
         self.title("Poste radio")
         self.transient(app)
-        self.resizable(False, False)
+        self.resizable(True, True)                  # 0.49.10 (G8IC) : fenêtre redimensionnable
         cfg = dict(radio.DEFAULTS, **(cfg if cfg is not None else app.radio_cfg))
         self.preset = preset                        # préréglage chargé (cartes son appliquées à OK)
         self.all_keys = radio.rig_keys()
@@ -41,8 +41,20 @@ class RadioDialog(tk.Toplevel):
         self.v_filter = tk.StringVar()
         self.testing = False
 
-        top = ttk.Frame(self, padding=10)
-        top.pack(fill="both", expand=True)
+        # 0.49.10 (G8IC) : le contenu défile si la fenêtre est plus haute que l'écran (portables)
+        outer = ttk.Frame(self)
+        outer.pack(fill="both", expand=True)
+        bg = ttk.Style(self).lookup("TFrame", "background") or self.cget("background")
+        self._cv = tk.Canvas(outer, highlightthickness=0, borderwidth=0, background=bg)
+        self._sb = ttk.Scrollbar(outer, orient="vertical", command=self._cv.yview)
+        self._cv.configure(yscrollcommand=self._sb.set)
+        self._cv.pack(side="left", fill="both", expand=True)
+        top = ttk.Frame(self._cv, padding=10)
+        self._top = top
+        self._cv.create_window(0, 0, window=top, anchor="nw")
+        top.bind("<Configure>", lambda e: self._fit())
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind(ev, self._wheel)
         L = ttk.Frame(top)
         L.grid(row=0, column=0, sticky="n")
         R = ttk.Frame(top)
@@ -234,15 +246,41 @@ class RadioDialog(tk.Toplevel):
         self.lb_test = ttk.Label(R, text="", wraplength=300, justify="left")
         self.lb_test.pack(anchor="w", pady=(6, 0))
 
-        b = ttk.Frame(self, padding=(10, 0, 10, 10))
-        b.pack(fill="x")
-        ttk.Button(b, text="Annuler", command=self.destroy).pack(side="right")
-        ttk.Button(b, text="OK", command=self.ok).pack(side="right", padx=6)
+        # 0.49.10 (G8IC) : OK / Annuler sous « Tester le CAT », dans la colonne de droite (courte).
+        # Avant, ils étaient tout en bas : avec les commandes CAT personnalisées, la colonne de gauche
+        # s'allonge et les boutons sortaient de l'écran sur un portable.
+        b = ttk.Frame(R)
+        b.pack(fill="x", pady=(10, 0))
+        self.bt_ok = ttk.Button(b, text="OK", command=self.ok)
+        self.bt_ok.pack(side="left")
+        ttk.Button(b, text="Annuler", command=self.destroy).pack(side="left", padx=6)
+        self.bind("<Return>", lambda e: self.ok())
+        self.bind("<KP_Enter>", lambda e: self.ok())
+        self.bind("<Escape>", lambda e: self.destroy())
 
         self._update()
         app._translate_ui(self)
         self.grab_set()
         self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+    # ------------------------------------------------------------------ taille (0.49.10, G8IC)
+    def _fit(self):
+        """Fenêtre à la taille du contenu, sans dépasser la hauteur de l'écran : au-delà, barre de défilement."""
+        w, h = self._top.winfo_reqwidth(), self._top.winfo_reqheight()
+        maxh = max(300, self.winfo_screenheight() - 120)    # barre des tâches et barre de titre
+        self._cv.configure(scrollregion=(0, 0, w, h), width=w, height=min(h, maxh))
+        if h > maxh:
+            if not self._sb.winfo_ismapped():
+                self._sb.pack(side="right", fill="y")
+        else:
+            self._sb.pack_forget()
+            self._cv.yview_moveto(0)
+
+    def _wheel(self, e):
+        if not self._sb.winfo_ismapped() or isinstance(e.widget, (ttk.Combobox, ttk.Spinbox)):
+            return
+        step = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+        self._cv.yview_scroll(step * 3, "units")
 
     # ------------------------------------------------------------------ préréglages
     def _preset_load(self):

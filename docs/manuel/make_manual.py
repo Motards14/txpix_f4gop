@@ -446,11 +446,15 @@ def build(lang):
     s.append(P(T("Mêmes réglages qu'HFImage : Kenwood en direct, plus de 300 postes par Hamlib, FLRig, OmniRig, TCI, "
                  "commandes personnalisées ; PTT par VOX, CAT, DTR ou RTS. <b>Tester le CAT</b> et <b>Tester le PTT</b> "
                  "vérifient la liaison. Le bouton <b>DATA auto</b> (à côté de la fréquence) passe le poste de LSB à "
-                 "LSB-DATA (ou USB à USB-DATA) juste avant chaque émission, puis le remet comme avant.",
+                 "LSB-DATA (ou USB à USB-DATA) juste avant chaque émission, puis le remet comme avant. "
+                 "<b>OK</b> et <b>Annuler</b> sont sous les boutons de test (touche Entrée = OK, Échap = Annuler) ; "
+                 "sur un petit écran, la fenêtre se redimensionne et une barre de défilement apparaît.",
                  "Same settings as HFImage: Kenwood directly, over 300 rigs via Hamlib, FLRig, OmniRig, TCI, custom "
                  "commands; PTT by VOX, CAT, DTR or RTS. <b>Test CAT</b> and <b>Test PTT</b> check the link. The "
                  "<b>DATA auto</b> button (next to the frequency) switches the rig from LSB to LSB-DATA (or USB to "
-                 "USB-DATA) just before each transmission, then back.")))
+                 "USB-DATA) just before each transmission, then back. <b>OK</b> and <b>Cancel</b> are under the "
+                 "test buttons (Enter key = OK, Esc = Cancel); on a small screen the window can be resized and a "
+                 "scroll bar appears.")))
     s.append(img(K + "poste.jpg", 150, T("La fenêtre Poste radio : liaison CAT, PTT, S-mètre, partage avec HFImage.",
                                           "The Rig window: CAT link, PTT, S-meter, sharing with HFImage.")))
     s.append(P(T("Postes SDR, Flex et TS-2000", "SDR rigs, Flex and TS-2000"), "h2"))

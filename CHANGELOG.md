@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.10 — bouton OK toujours visible dans « Poste radio » (G8IC)
+- Avec « Commandes CAT personnalisées (comme EasyPal) », la fenêtre Poste radio devenait trop haute :
+  sur un portable, les boutons OK et Annuler étaient sous le bas de l'écran. Ils sont maintenant juste
+  sous « Tester le CAT / Tester le PTT ». La fenêtre peut être agrandie ou réduite, et si elle est plus
+  haute que l'écran, une barre de défilement apparaît. Touche Entrée = OK, Échap = Annuler.
+  Merci à G8IC.
+
 ## Version 0.49.9 — plus de fausse « Erreur » à la fermeture (W0TTP)
 - Pendant la relance après une mise à jour (ou à la fermeture), le Journal affichait parfois
   « Erreur : can't invoke "winfo" command: application has been destroyed », et un fichier de plantage
