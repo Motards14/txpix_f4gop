@@ -47,9 +47,10 @@ class BoutonOK(unittest.TestCase):
         self.assertEqual(ok.master.master, cat.master.master)          # même colonne (droite)
         self.assertGreater(ok.winfo_rooty(), cat.winfo_rooty())         # juste dessous
         self.assertLess(ok.winfo_rooty() - cat.winfo_rooty(), 200)
-        # bien plus haut que le bas de la fenêtre (la colonne de gauche est la plus longue)
-        bas = w.winfo_rooty() + w.winfo_height()
-        self.assertLess(ok.winfo_rooty() + ok.winfo_height(), bas - 100)
+        # visible : dans la fenêtre, et dans l'écran d'un portable (768 - barre des tâches)
+        bas_ok = ok.winfo_rooty() + ok.winfo_height()
+        self.assertLessEqual(bas_ok, w.winfo_rooty() + w.winfo_height())
+        self.assertLess(bas_ok - w.winfo_rooty(), 768 - 120)
 
     def test_fenetre_redimensionnable(self):
         w = self.ouvrir()
