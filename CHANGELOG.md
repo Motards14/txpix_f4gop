@@ -1,5 +1,14 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.12 — plus de stations bloquées au rouge (F4GOP)
+- Des stations restaient en rouge (« * », en émission) pendant plusieurs minutes sans rien émettre.
+  TxPix se disait « en émission » dès le clic sur ÉMISSION : pendant le dépôt de l'image, la
+  vérification du lien et l'attente « Fréquence occupée » (jusqu'à 5 min). Avec « Attendre fréquence
+  libre », les stations qui attendaient se voyaient en rouge entre elles et s'attendaient les unes les
+  autres. Maintenant une station passe en rouge seulement pendant que son poste émet vraiment (PTT
+  appuyé). Pour les stations qui ont encore une ancienne version : une station rouge depuis plus de
+  2 minutes n'est plus affichée en rouge et ne bloque plus votre émission. Merci à F4GOP.
+
 ## Version 0.49.11 — mise à jour automatique plus sûre (G8IC)
 - Chez certains, la mise à jour s'arrêtait après le téléchargement avec « Update failed : unknown
   encoding: ascii ». Le petit fichier qui remplace le programme est maintenant écrit autrement : ce

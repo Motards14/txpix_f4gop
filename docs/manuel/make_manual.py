@@ -605,11 +605,12 @@ def build(lang):
     s.append(P(T("Attendre fréquence libre", "Wait for clear frequency"), "h2"))
     s.append(P(T("Case sous la grille des boutons. Cochée, TxPix n'émet pas tant que la fréquence est occupée : une "
                  "station de la liste est <b>en rouge</b> (en émission) sur la <b>même bande</b>, ou une trame TxPix est "
-                 "en cours de réception. Dès qu'elle est libre, TxPix attend encore 2 secondes puis émet ; au bout de "
+                 "en cours de réception. Une station reste rouge seulement pendant que son poste émet vraiment (pas pendant le dépôt de l'image ni pendant sa propre attente) ; une station rouge depuis plus de 2 minutes ne bloque pas. Dès qu'elle est libre, TxPix attend encore 2 secondes puis émet ; au bout de "
                  "5 minutes, il émet quand même. Le bruit de la bande ne bloque pas l'émission. ■ ARRÊTER annule l'attente.",
                  "Box under the button grid. When ticked, TxPix does not transmit while the frequency is busy: a station "
                  "in the list is <b>red</b> (transmitting) on the <b>same band</b>, or a TxPix frame is being received. "
-                 "As soon as it is clear, TxPix waits 2 more seconds then transmits; after 5 minutes it transmits "
+                 "A station is red only while its rig is really on the air (not while it uploads its picture or waits "
+                 "itself); a station red for more than 2 minutes does not block. As soon as it is clear, TxPix waits 2 more seconds then transmits; after 5 minutes it transmits "
                  "anyway. Band noise does not block the transmission. ■ STOP cancels the wait.")))
     s.append(P(T("Décorer l'image à la souris", "Decorating the picture with the mouse"), "h2"))
     s += B(T(["Clic sur un logo, une image incrustée ou une bulle : il est choisi (cadre jaune) ; glisser pour le "
@@ -671,7 +672,8 @@ def build(lang):
                  "off or change server; if port 1883 is blocked, TxPix tries 8883, 8884 and 8000 by itself.")))
     s.append(table([[T("Liste Stations", "Stations list"), T("Signification", "Meaning")],
                     ["● F1ABL  7.058", T("station en ligne, avec SA fréquence", "station online, with ITS frequency")],
-                    ["● DL6MKM * 7.058", T("en émission (en rouge)", "transmitting (in red)")],
+                    ["● DL6MKM * 7.058", T("en émission (en rouge) : seulement pendant que son poste émet",
+                                            "transmitting (in red): only while its rig is on the air")],
                     ["○ OH2ABC 7.058 TXT", T("entendue par radio seulement ; grisée après 30 min",
                                              "heard by radio only; greyed after 30 min")],
                     ["IMG / TXT / OK", T("ce que vous avez reçu d'elle : image, message, Rx OK",

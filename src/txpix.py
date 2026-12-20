@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.11"
+VERSION = "0.49.12"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -1009,6 +1009,7 @@ class App(ctk.CTk):
         self.radio_cfg = self.conf["radio"]
         self.q = queue.Queue()
         self.tx_busy = False
+        self.on_air = False                       # 0.49.12 : PTT appuyé (le poste émet vraiment)
         self.stop_tx_flag = threading.Event()
         self.rx_stop = threading.Event()
         self.in_stream = None
@@ -2374,13 +2375,13 @@ class App(ctk.CTk):
                 kind = "IMG"
             tag = (" " + kind) if kind else ""
             if k == me:
-                tx = self.tx_busy
+                tx = self.on_air                  # 0.49.12 : rouge seulement PTT appuyé
                 txt = "● %-*s%s%6s%s" % (cw, c, "*" if tx else " ", self._mhz(getattr(self, "rig_freq", None)
                                                                           or self._dial_hz()), "")
                 col = C_TX if tx else C_TEXT
             elif k in on:
                 d = on[k]
-                tx = d.get("state") == "TX"
+                tx = self._tx_live(d, now)
                 txt = "● %-*s%s%6s%s" % (cw, c, "*" if tx else " ", self._mhz(d.get("freq")), tag)
                 col = C_TX if tx else ("#6fa8ff" if kind == "IMG" else C_TEXT)
             else:
@@ -2502,7 +2503,7 @@ class App(ctk.CTk):
         d = next((x for x in self.online.values() if hframe.file_call(str(x.get("call") or "")) == k), None)
         if d:
             parts.append(tr("en ligne") + ((", %s MHz" % self._mhz(d["freq"])) if d.get("freq") else "")
-                         + ((" — " + tr("en émission")) if d.get("state") == "TX" else ""))
+                         + ((" — " + tr("en émission")) if self._tx_live(d) else ""))
         loc = (d or {}).get("loc") or self.locs.get(k)
         if loc:
             parts.append(loc)
@@ -2567,7 +2568,7 @@ class App(ctk.CTk):
                 f = int(round(float(self.v_dial.get().replace(",", ".")) * 1e6))
             except (ValueError, AttributeError):
                 f = None
-        return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.tx_busy else "RX",
+        return dict(loc=self.my_loc(), freq=f, fc=int(self.v_fc.get()), state="TX" if self.on_air else "RX",
                     app="TxPix", ver=VERSION, name=self.v_opname.get().strip()[:16], txsite=self._my_site())
 
     def net_start(self):
@@ -2620,9 +2621,29 @@ class App(ctk.CTk):
         old = [k for k, d in self.online.items() if now - float(d.get("seen") or 0) > presence.STALE_S]
         for k in old:
             del self.online[k]
-        if old:
+        if old or any(d.get("state") == "TX" for d in self.online.values()):   # 0.49.12 : rouge trop long
             self._fill_stations()
             self._net_label()
+
+    TX_MAX_S = 120             # 0.49.12 : une annonce sur l'air ne dure jamais 2 min
+
+    def _tx_live(self, d, now=None):
+        """0.49.12 : station vraiment en émission ? « TX » depuis plus de TX_MAX_S = ancienne version de
+        TxPix qui se dit en émission pendant le dépôt ou l'attente de fréquence libre : ignoré."""
+        if d.get("state") != "TX":
+            return False
+        now = time.time() if now is None else now
+        return now - float(d.get("tx_since") or d.get("seen") or now) < self.TX_MAX_S
+
+    def _net_push(self):
+        """0.49.12 : republie tout de suite notre état (début et fin du PTT)."""
+        net = self.net
+        if net is not None and net.connected:
+            info = self._net_info()
+            self._net_last = (info["freq"], info["state"], info["loc"], info["fc"], info["name"], info["txsite"])
+            self._net_sent = time.time()
+            threading.Thread(target=lambda: net.update(**info), daemon=True).start()
+        self._fill_stations()
 
     def _net_station(self, key, d):
         if d is None:
@@ -2634,7 +2655,12 @@ class App(ctk.CTk):
                 self.opnames[hframe.file_call(call)] = name.title()[:16]
                 self.after_idle(self._fill_rxok)
             new = not any(str(x.get("call") or "").upper() == call for x in self.online.values())
-            d = dict(d, seen=time.time())
+            now = time.time()
+            prev = self.online.get(key) or {}
+            if d.get("state") == "TX":            # 0.49.12 : depuis quand en émission
+                since = prev.get("tx_since") if prev.get("state") == "TX" else None
+                d = dict(d, tx_since=since or now)
+            d = dict(d, seen=now)
             self.online[key] = d
             if d.get("loc"):
                 self._note_loc(call, d.get("loc"))
@@ -2669,7 +2695,7 @@ class App(ctk.CTk):
         self.set_status("%s %s : %s%s%s" % (call, tr("en ligne"),
                         ("%.3f MHz" % (f / 1e6)).replace(".", ",") if f else "?",
                         ("  ·  " + d["loc"]) if d.get("loc") else "",
-                        ("  ·  " + tr("en émission")) if d.get("state") == "TX" else ""))
+                        ("  ·  " + tr("en émission")) if self._tx_live(d) else ""))
 
     def _net_label(self):
         net = self.net
@@ -5175,7 +5201,7 @@ class App(ctk.CTk):
                     continue
                 same = (band is not None and self.band_of(g) == band) or abs(g - int(f)) <= 3000
                 c = str(d.get("call") or "")
-                if same and d.get("state") == "TX" and c and hframe.file_call(c) != me \
+                if same and self._tx_live(d, now) and c and hframe.file_call(c) != me \
                         and now - float(d.get("seen") or 0) < 60:
                     return tr("{0} en émission sur {1}").format(c, band or ("%.3f MHz" % (g / 1e6)).replace(".", ","))
         return None
@@ -5254,6 +5280,8 @@ class App(ctk.CTk):
         self.ui(self.log, "Émission : %s, %.1f s, PTT %s" % (what, dur, method))
         try:
             ptt.tx()
+            self.on_air = True                    # 0.49.12 : « en émission » pour les autres seulement maintenant
+            self.ui(self._net_push)
             time.sleep(0.15)
             diag.step("sortie audio : ouverture %s (émission)…" % self.v_out.get())
             sd.play(sig, FS_CARD, device=self._dev_index(self.v_out.get()))
@@ -5271,6 +5299,9 @@ class App(ctk.CTk):
             time.sleep(0.1)
         finally:
             err = ptt.close()
+            if self.on_air:
+                self.on_air = False
+                self.ui(self._net_push)
             self.tx_mon = None
             self.rx_hold = time.time() + 0.6      # le poste repasse en réception (AGC, relais)
             self.rx_pause = False
