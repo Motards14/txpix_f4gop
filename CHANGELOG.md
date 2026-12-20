@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.14 — le mode réduit tient dans l'écran (M0GRY)
+- Sur un écran de 19 pouces, la fenêtre du mode réduit pouvait dépasser en bas de l'écran. Quand
+  Windows agrandit l'affichage (réglage « Échelle » à 125 % ou 150 %), la fenêtre et sa taille
+  minimale étaient agrandies d'autant : à 150 %, plus de 1000 points de haut. Maintenant, au
+  démarrage et en passant en mode réduit, TxPix vérifie la place disponible : si la fenêtre dépasse,
+  elle est rapetissée et remontée pour tenir dans l'écran. On peut aussi la rendre plus petite à la
+  souris qu'avant. Merci à M0GRY.
+
 ## Version 0.49.13 — Yaesu FT-897D : le PTT revient en réception (G8IC)
 - Avec « Commandes CAT personnalisées » et un ancien Yaesu (FT-817, FT-857, FT-897), le poste
   pouvait passer en émission et y rester : il ratait la commande « PTT arrêt », envoyée trop vite.

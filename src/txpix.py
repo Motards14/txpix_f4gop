@@ -159,14 +159,44 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.13"
+VERSION = "0.49.14"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
 AUDIO_CRASH_MSG = ("Un pilote audio a fait planter TxPix au lancement précédent : TxPix démarre cette fois "
                    "sans carte son. Fermez le programme audio en cause (par exemple FlexRadio DAX), puis "
                    "relancez TxPix. Le fichier TxPix_demarrage.txt (dossier Documents\\TxPix\\Diagnostic) le montre.")
-CMP_GEOM, CMP_MIN = "683x728", (640, 640)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
+CMP_GEOM, CMP_MIN = "683x728", (600, 500)       # 0.47 : mode réduit (moitié d'un écran 1366 x 768)
+# 0.49.14 (M0GRY) : minimum abaissé (était 640 x 640) : avec l'échelle Windows à 150 %, 640 donnait 960 points
+
+
+def fit_cmp_geom(geom, scale, work):
+    """0.49.14 (M0GRY) : taille du mode réduit ramenée dans l'écran.
+    geom : « LxH » ou « LxH+x+y » (L et H en points TxPix, x et y en vrais pixels, comme CustomTkinter) ;
+    scale : échelle Windows (1.25 = 125 %) ; work : zone utile de l'écran (gauche, haut, droite, bas) en
+    vrais pixels, barre des tâches exclue. Rend la géométrie corrigée (inchangée si elle tient déjà)."""
+    import re
+    m = re.match(r"(\d+)x(\d+)(?:([+-]-?\d+)([+-]-?\d+))?$", geom or "")
+    if not m:
+        return geom
+    try:
+        scale = max(0.5, float(scale or 1.0))
+        left, top, right, bottom = (int(v) for v in work)
+    except (TypeError, ValueError):
+        return geom
+    if right - left < 200 or bottom - top < 200:
+        return geom
+    w, h = int(m.group(1)), int(m.group(2))
+    bw, bh = int(round(16 * scale)), int(round(40 * scale))      # bords et barre de titre de Windows
+    w = max(1, min(w, int((right - left - bw) / scale)))
+    h = max(1, min(h, int((bottom - top - bh) / scale)))
+    if m.group(3) is None:
+        return "%dx%d" % (w, h)
+    x, y = int(m.group(3).replace("+-", "-")), int(m.group(4).replace("+-", "-"))
+    rw, rh = int(round(w * scale)) + bw, int(round(h * scale)) + bh
+    x = max(left, min(x, right - rw))
+    y = max(top, min(y, bottom - rh))
+    return "%dx%d%s%d%s%d" % (w, h, "+" if x >= 0 else "", x, "+" if y >= 0 else "", y)
 UI_S = 1.0                         # 0.48.12 : taille de l'affichage (les séparateurs suivent)
 
 
@@ -1001,8 +1031,7 @@ class App(ctk.CTk):
         dmsg = self._setup_data_dir()             # 0.33 : Documents\TxPix ou dossier au choix
         diag.step("dossier : %s" % DATA_DIR)
         if self.conf.get("compact"):              # 0.47 : mode réduit retrouvé
-            self.geometry(self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM))
-            self.minsize(*CMP_MIN)
+            self._cmp_geometry()                  # 0.49.14 : ramenée dans l'écran (M0GRY)
         else:
             self.geometry(self._visible_geom(self.conf.get("win_geom") or "1330x1010"))
             self.minsize(1100, 800)               # 0.46.10 : avant 1260 x 940
@@ -7413,9 +7442,10 @@ class App(ctk.CTk):
             self._stp.lift()
             for w in (self._ded, self._sigf, self.btn_compact):
                 w.pack_forget()
-            self.minsize(*CMP_MIN)
-            if not start:
-                self.geometry(self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM))
+            if start:
+                self._cmp_min()
+            else:
+                self._cmp_geometry()              # 0.49.14 : ramenée dans l'écran (M0GRY)
         else:
             if self.cmp is not None:
                 self.pmain.forget(self.cmp)
@@ -7479,6 +7509,61 @@ class App(ctk.CTk):
         except Exception:
             return True
 
+    def _work_area(self, x=None, y=None):
+        """0.49.14 : zone utile de l'écran (sans la barre des tâches), en vrais pixels : celui qui contient
+        le point (x, y), sinon l'écran principal."""
+        if sys.platform.startswith("win"):
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                class MONITORINFO(ctypes.Structure):
+                    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                                ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+                u = ctypes.windll.user32
+                pt = wintypes.POINT(int(x or 0), int(y or 0))
+                mon = u.MonitorFromPoint(pt, 1 if x is None else 2)   # 1 : principal, 2 : le plus proche
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if mon and u.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                    r = mi.rcWork
+                    return r.left, r.top, r.right, r.bottom
+            except Exception:
+                pass
+        try:
+            return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight() - 40
+        except tk.TclError:
+            return None
+
+    def _win_scale(self):
+        try:
+            return float(ctk.ScalingTracker.get_window_scaling(self))
+        except Exception:
+            return 1.0
+
+    def _cmp_min(self):
+        """0.49.14 : taille minimale du mode réduit, jamais plus grande que l'écran."""
+        mw, mh = CMP_MIN
+        work, sc = self._work_area(), self._win_scale()
+        if work:
+            mw = min(mw, int((work[2] - work[0] - 16 * sc) / sc))
+            mh = min(mh, int((work[3] - work[1] - 40 * sc) / sc))
+        self.minsize(max(300, mw), max(300, mh))
+
+    def _cmp_geometry(self):
+        """0.49.14 (M0GRY) : taille et place du mode réduit, ramenées dans l'écran si elles dépassent
+        (échelle Windows 125 / 150 %, écran plus petit, taille enregistrée trop grande)."""
+        geom = self._visible_geom(self.conf.get("win_geom_cmp") or CMP_GEOM)
+        import re
+        m = re.match(r"\d+x\d+([+-]-?\d+)([+-]-?\d+)$", geom or "")
+        if m:
+            work = self._work_area(int(m.group(1).replace("+-", "-")) + 120, int(m.group(2).replace("+-", "-")) + 15)
+        else:
+            work = self._work_area()
+        fit = fit_cmp_geom(geom, self._win_scale(), work) if work else geom
+        self._cmp_min()
+        self.geometry(fit)
+
     def _visible_geom(self, geom):
         """Taille et position enregistrées ; si la fenêtre était sur un écran débranché, on garde la
         taille et Windows la place sur l'écran principal."""
@@ -7535,7 +7620,7 @@ class App(ctk.CTk):
         """0.46.10 : largeur minimale selon la police et la langue : les titres des onglets doivent
         tenir (police normale : environ 1100 ; Arial +2 gras : environ 1200)."""
         if self.conf.get("compact"):
-            self.minsize(*CMP_MIN)
+            self._cmp_min()
             return
         try:
             self.update_idletasks()

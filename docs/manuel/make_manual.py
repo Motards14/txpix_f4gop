@@ -844,12 +844,15 @@ def build(lang):
                          "la cascade, l'image avec <b>RX | TX</b>, les listes Stations et Rx OK et le dernier message "
                          "(traduit). La barre entre l'image et les stations se fait glisser. Le clic droit, Ctrl+C et "
                          "Ctrl+V marchent comme en mode complet. <b>Mode complet</b> remet la grande fenêtre ; les deux "
-                         "tailles sont gardées.",
+                         "tailles sont gardées. Si la fenêtre ne tient pas dans l'écran (par exemple échelle Windows à "
+                         "125 % ou 150 %), TxPix la rapetisse pour qu'elle tienne.",
                          "<b>Compact mode</b> button: TxPix fits in a 683 × 728 window, half of a 1366 × 768 screen, to "
                          "keep HFImage alongside. It keeps the Reception panel, the button grid, the waterfall, the "
                          "picture with <b>RX | TX</b>, the Stations and Rx OK lists and the last message (translated). "
                          "The bar between the picture and the stations can be dragged. Right-click, Ctrl+C and Ctrl+V "
-                         "work as in full mode. <b>Full mode</b> brings back the large window; both sizes are kept."))]],
+                         "work as in full mode. <b>Full mode</b> brings back the large window; both sizes are kept. If the "
+                         "window does not fit on the screen (for example Windows scale at 125 % or 150 %), TxPix makes "
+                         "it smaller so that it fits."))]],
                    colWidths=[86 * mm, 84 * mm], style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
     # ------------------------------------------------------------------ 14
