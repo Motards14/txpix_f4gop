@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.14"
+VERSION = "0.49.15"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -5348,7 +5348,7 @@ class App(ctk.CTk):
         self._data_auto_paint()
         on = self.conf["data_policy"] == "auto"
         self.log("DATA auto %s : %s" % ("allumé" if on else "éteint",
-                                        "le poste passe en DATA pour émettre, puis revient en LSB / USB" if on
+                                        "le poste passe en DATA pour émettre, puis revient en LSB / USB / FM" if on
                                         else "TxPix ne touche pas au mode du poste"))
         if on and radio.rig_entry(self.radio_cfg["rig"])["kind"] == "none":
             self.log("DATA auto : aucun poste en CAT (Poste radio…) : le mode ne peut pas être changé.")
@@ -5363,8 +5363,9 @@ class App(ctk.CTk):
             b.configure(fg_color=C_CARD2, hover_color=C_BORDER, text_color=C_MUTED)
 
     def _data_auto_on(self, rig):
-        """DATA auto : LSB / USB -> LSB-DATA / USB-DATA juste avant d'émettre.
-        -> bande latérale à remettre après l'émission (« LSB » / « USB »), ou None."""
+        """DATA auto : LSB / USB / FM -> LSB-DATA / USB-DATA / FM-DATA juste avant d'émettre.
+        -> mode à remettre après l'émission (« LSB » / « USB » / « FM »), ou None.
+        0.49.15 (M0GRY) : FM -> FM-DATA (SSTV numérique en FM sur 144 MHz)."""
         if self.conf.get("data_policy") != "auto" or rig is None or not getattr(rig, "reads_freq", True):
             return None
         t0 = time.time()
@@ -5373,8 +5374,14 @@ class App(ctk.CTk):
                 m = (rig.mode() or "").upper().replace(" ", "")
                 if not m or rig.is_data(m):
                     return None                   # déjà en DATA (ou mode inconnu) : rien à faire
-                if m not in ("LSB", "USB"):
-                    self.ui(self.log, "DATA auto : le poste est en %s, mode laissé tel quel." % m)
+                if rig.is_fm(m):
+                    if not getattr(rig, "fm_data", False):
+                        self.ui(self.log, tr("DATA auto : cette liaison avec le poste (%s) ne sait pas passer en "
+                                             "FM-DATA, poste laissé en FM.") % (rig.model or rig.kind))
+                        return None
+                    m = "FM"
+                elif m not in ("LSB", "USB"):
+                    self.ui(self.log, tr("DATA auto : le poste est en %s, mode laissé tel quel.") % m)
                     return None
                 rig._side_hint = m                # 0.48.19 : mode déjà lu, pas de deuxième lecture
                 try:
@@ -5392,7 +5399,7 @@ class App(ctk.CTk):
             return None
 
     def _data_auto_off(self, rig, side):
-        """Après l'émission : retour en LSB / USB (phonie), vérifié par le CAT."""
+        """Après l'émission : retour en LSB / USB / FM (phonie), vérifié par le CAT."""
         if not side or rig is None:
             return
         time.sleep(0.5)                           # le poste finit de repasser en réception
@@ -5403,13 +5410,13 @@ class App(ctk.CTk):
                     rig.set_voice(side)
                     time.sleep(0.4)
                     m = rig.mode() or ""
-                if m and not rig.is_data(m) and rig.is_lsb(m) == (side == "LSB"):
-                    self.ui(self.log, "DATA auto : retour en %s." % side)
+                if rig.voice_ok(m, side):
+                    self.ui(self.log, tr("DATA auto : retour en %s.") % side)
                     return
             except Exception as e:
                 m = str(e)
             time.sleep(0.3)
-        self.ui(self.log, "DATA auto : retour en %s non confirmé (mode lu : %s)" % (side, m or "?"))
+        self.ui(self.log, tr("DATA auto : retour en %s non confirmé (mode lu : %s)") % (side, m or "?"))
 
     def _tx_frames(self, payload, n, what, wrap_wav=True):
         b, fc, lvl = self.baud(), int(self.v_fc.get()), float(self.v_lvl.get())

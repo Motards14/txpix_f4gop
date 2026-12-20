@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.15 — DATA auto aussi en FM, pour la SSTV numérique sur 144 MHz (M0GRY)
+- Le bouton « DATA auto » ne savait faire que LSB → LSB-DATA et USB → USB-DATA. Un poste en FM
+  restait en FM (« mode laissé tel quel ») et il fallait passer en FM-DATA à la main.
+  Maintenant, si le poste est en FM, TxPix le passe en FM-DATA juste avant d'émettre, puis le
+  remet en FM à la fin. Ça marche avec Kenwood en direct, Hamlib (la plupart des Icom et Yaesu :
+  IC-9700, IC-705, FT-991A…) et FLRig. OmniRig et TCI n'ont pas de mode FM-DATA : TxPix le dit
+  dans le Journal et laisse le poste en FM. Merci à M0GRY.
+
 ## Version 0.49.14 — le mode réduit tient dans l'écran (M0GRY)
 - Sur un écran de 19 pouces, la fenêtre du mode réduit pouvait dépasser en bas de l'écran. Quand
   Windows agrandit l'affichage (réglage « Échelle » à 125 % ou 150 %), la fenêtre et sa taille
