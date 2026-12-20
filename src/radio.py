@@ -389,6 +389,15 @@ def parse_cmds(text):
     return out
 
 
+BYTE_GAP = 0.005           # entre deux octets d'une commande d'ancien Yaesu (Hamlib : write_delay 5 ms)
+PTT_OFF_REPEAT = 0.1       # « PTT arrêt » répété après ce délai
+
+
+def is_yaesu5(data):
+    """Commande binaire de 5 octets des anciens Yaesu (FT-817/857/897), pas du texte (« TX1; »)."""
+    return len(data) == 5 and not data.startswith(b"\xfe\xfe") and any(b < 0x20 or b > 0x7e for b in data)
+
+
 def parse_cmd(text):
     """Toutes les commandes de la case, mises bout à bout (None si vide)."""
     return b"".join(parse_cmds(text)) or None
@@ -418,6 +427,10 @@ class CustomRig(RigBase):
         self.can_qsy = self.civ is not None
         self._hz = None
         self.lock = threading.Lock()
+        # 0.49.13 (G8IC, FT-897D resté en émission) : les anciens Yaesu (FT-817/857/897, commandes
+        # de 5 octets) veulent 2 bits de stop, comme dans Hamlib, si l'OM n'a rien choisi
+        if self.yaesu5() and str(cfg.get("stop_bits") or "default") not in ("1", "2"):
+            cfg = dict(cfg, stop_bits="2")
         self.ser = open_port(cfg)
         if not self.per_tx:
             try:
@@ -425,6 +438,10 @@ class CustomRig(RigBase):
             except Exception:
                 self.ser.close()
                 raise
+
+    def yaesu5(self):
+        """Commandes binaires de 5 octets façon ancien Yaesu (FT-817/857/897 : « 00 00 00 00 08 ») ?"""
+        return any(is_yaesu5(c) for k in CUSTOM_KEYS for c in self.cmds.get(k) or ())
 
     def _find_civ(self):
         """Commandes Icom CI-V (FE FE adresse contrôleur …) ? -> (adresse, contrôleur) ou None.
@@ -471,12 +488,23 @@ class CustomRig(RigBase):
                 self.ser.flush()
             time.sleep(self.delay if delay is None else delay)
 
+    def _write(self, data):
+        """Une commande. 0.49.13 (G8IC) : un ancien Yaesu (5 octets) lit lentement : octet par
+        octet, 5 ms entre chaque (comme Hamlib), sinon il peut rater « PTT arrêt »."""
+        if is_yaesu5(data):
+            for i in range(len(data)):
+                self.ser.write(data[i:i + 1])
+                self.ser.flush()
+                time.sleep(BYTE_GAP)
+        else:
+            self.ser.write(data)
+            self.ser.flush()
+
     def _send(self, *keys):
         with self.lock:
             for k in keys:
                 for data in self.cmds.get(k) or ():    # une commande, puis le délai, etc.
-                    self.ser.write(data)
-                    self.ser.flush()
+                    self._write(data)
                     if self.delay:
                         time.sleep(self.delay)
 
@@ -486,6 +514,10 @@ class CustomRig(RigBase):
             raise RuntimeError("PTT par CAT : commande « " + ("PTT marche" if on else "PTT arrêt") +
                                " » vide (Réglages → Poste radio…)")
         self._send(k)
+        if not on:
+            # 0.49.13 (G8IC) : « PTT arrêt » une 2e fois, sans danger, pour ne jamais rester en émission
+            time.sleep(PTT_OFF_REPEAT)
+            self._send(k)
 
     def set_line(self, line, on):
         setattr(self.ser, line, bool(on))

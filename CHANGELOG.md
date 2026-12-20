@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.13 — Yaesu FT-897D : le PTT revient en réception (G8IC)
+- Avec « Commandes CAT personnalisées » et un ancien Yaesu (FT-817, FT-857, FT-897), le poste
+  pouvait passer en émission et y rester : il ratait la commande « PTT arrêt », envoyée trop vite.
+  TxPix envoie maintenant ces commandes lentement (un octet toutes les 5 ms) et avec 2 bits de stop,
+  comme ces postes le demandent (sauf si vous avez choisi vous-même « Bits de stop »). « PTT arrêt »
+  est aussi envoyé une deuxième fois, pour tous les postes, pour ne jamais rester en émission.
+  Merci à G8IC.
+
 ## Version 0.49.12 — plus de stations bloquées au rouge (F4GOP)
 - Des stations restaient en rouge (« * », en émission) pendant plusieurs minutes sans rien émettre.
   TxPix se disait « en émission » dès le clic sur ÉMISSION : pendant le dépôt de l'image, la
