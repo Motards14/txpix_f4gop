@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.16 — Icom IC-7110 dans la liste des postes (M0KLL)
+- Keith M0KLL vient de recevoir un Icom IC-7110 (adresse CI-V BAh). Il apparaît maintenant dans
+  la liste des postes (Icom → IC-7110), avec l'adresse CI-V BA proposée par défaut.
+  Hamlib ne connaît pas encore ce poste : TxPix le pilote comme son prédécesseur, l'IC-7100, à
+  l'adresse CI-V BAh, et le dit dans le Journal. Si le poste ne répond pas : Set → Connectors →
+  CI-V → adresse BAh, et « CI-V USB Port » sur « Unlink from [REMOTE] ». Merci à M0KLL.
+
 ## Version 0.49.15 — DATA auto aussi en FM, pour la SSTV numérique sur 144 MHz (M0GRY)
 - Le bouton « DATA auto » ne savait faire que LSB → LSB-DATA et USB → USB-DATA. Un poste en FM
   restait en FM (« mode laissé tel quel ») et il fallait passer en FM-DATA à la main.
