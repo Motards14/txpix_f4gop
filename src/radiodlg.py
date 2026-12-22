@@ -564,6 +564,11 @@ class RadioDialog(tk.Toplevel):
         if c["ptt"] == "VOX":
             self._show(self.bt_ptt, True, tr("PTT en VOX : rien à commander, le poste passe en émission avec le son."))
             return
+        bad = radio.cmd_problems(c) if radio.rig_entry(c["rig"])["kind"] == "custom" else []
+        if bad:                                          # 0.49.17 (G8IC) : sinon le poste reste en émission
+            self._show(self.bt_ptt, False, radio.cmd_problem_text(bad, tr) + "\n" +
+                       tr("Corrigez la commande avant l'essai, sinon le poste risque de rester en émission."))
+            return
         self.testing = True
         self.bt_ptt.configure(background=self._btn_bg)
         self.lb_test.configure(text=tr("Émission 1,5 s…"), foreground="#555")
@@ -615,6 +620,11 @@ class RadioDialog(tk.Toplevel):
             except ValueError as e:
                 messagebox.showerror("TxPix", f"{k} : {e}", parent=self)
                 return
+        bad = radio.cmd_problems(c) if kind == "custom" else []
+        if bad and not messagebox.askyesno(
+                "TxPix", radio.cmd_problem_text(bad, tr) + "\n\n" +
+                tr("Le poste risque de rester en émission. Enregistrer quand même ?"), icon="warning", parent=self):
+            return
         if c["civ"] and radio.civ_addr(c) is None:
             messagebox.showerror("TxPix", tr("Adresse CI-V : deux chiffres hexadécimaux (par exemple 94 ou B6), "
                                                "ou vide."), parent=self)

@@ -691,6 +691,28 @@ ROWS = [
     ("traduction", "translation", "Übersetzung", "traducción", "traduzione", "翻译", "перевод"),
     ("Traduction du message", "Message translation", "Übersetzung der Nachricht", "Traducción del mensaje", "Traduzione del messaggio", "消息翻译", "Перевод сообщения"),
     ("Messages", "Messages", "Nachrichten", "Mensajes", "Messaggi", "消息", "Сообщения"),
+    # --- 0.49.17 (G8IC) : commande CAT personnalisée avec un nombre impair de chiffres
+    ("« %s » : %s a %d chiffres. Il faut un nombre pair de chiffres (2 par octet), par exemple 00 00 00 00 88.",
+     "“%s”: %s has %d digits. The number of digits must be even (2 per byte), for example 00 00 00 00 88.",
+     "„%s“: %s hat %d Ziffern. Die Anzahl der Ziffern muss gerade sein (2 pro Byte), zum Beispiel 00 00 00 00 88.",
+     "«%s»: %s tiene %d cifras. El número de cifras debe ser par (2 por byte), por ejemplo 00 00 00 00 88.",
+     "«%s»: %s ha %d cifre. Il numero di cifre deve essere pari (2 per byte), per esempio 00 00 00 00 88.",
+     "“%s”：%s 有 %d 位数字。数字个数必须是偶数（每字节 2 位），例如 00 00 00 00 88。",
+     "«%s»: %s содержит %d цифр. Число цифр должно быть чётным (2 на байт), например 00 00 00 00 88."),
+    ("Corrigez la commande avant l'essai, sinon le poste risque de rester en émission.",
+     "Correct the command before the test, otherwise the rig may stay in transmit.",
+     "Befehl vor dem Test korrigieren, sonst bleibt das Funkgerät womöglich auf Senden.",
+     "Corrija el comando antes de la prueba; si no, el equipo puede quedarse en emisión.",
+     "Correggete il comando prima della prova, altrimenti la radio può restare in trasmissione.",
+     "请在测试前更正指令，否则电台可能一直处于发射状态。",
+     "Исправьте команду перед проверкой, иначе трансивер может остаться на передаче."),
+    ("Le poste risque de rester en émission. Enregistrer quand même ?",
+     "The rig may stay in transmit. Save anyway?",
+     "Das Funkgerät bleibt womöglich auf Senden. Trotzdem speichern?",
+     "El equipo puede quedarse en emisión. ¿Guardar de todos modos?",
+     "La radio può restare in trasmissione. Salvare comunque?",
+     "电台可能一直处于发射状态。仍然保存吗？",
+     "Трансивер может остаться на передаче. Всё равно сохранить?"),
 ]
 
 # libellés courts pour la colonne de gauche (340 px), là où la traduction est trop longue

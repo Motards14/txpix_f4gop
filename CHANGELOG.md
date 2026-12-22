@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.17 — commande CAT mal recopiée signalée (G8IC)
+- Commandes CAT personnalisées : une commande en hexadécimal avec un chiffre en trop ou en moins
+  (par exemple « 000000018 » au lieu de « 0000000088 ») n'était pas comprise par le poste, qui
+  restait en émission. TxPix le signale maintenant : « Tester le PTT » ne lance pas l'essai et dit
+  quelle commande corriger, et OK demande confirmation. Il faut 2 chiffres par octet. Merci à G8IC.
+
 ## Version 0.49.16 — Icom IC-7110 dans la liste des postes (M0KLL)
 - Keith M0KLL vient de recevoir un Icom IC-7110 (adresse CI-V BAh). Il apparaît maintenant dans
   la liste des postes (Icom → IC-7110), avec l'adresse CI-V BA proposée par défaut.

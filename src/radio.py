@@ -420,6 +420,38 @@ def is_yaesu5(data):
     return len(data) == 5 and not data.startswith(b"\xfe\xfe") and any(b < 0x20 or b > 0x7e for b in data)
 
 
+CUSTOM_LABELS = {"cmd_init1": "Départ 1", "cmd_init2": "Départ 2", "cmd_ptt_on": "PTT marche",
+                 "cmd_ptt_off": "PTT arrêt", "cmd_exit1": "Sortie 1", "cmd_exit2": "Sortie 2"}
+
+
+def cmd_problems(cfg):
+    """0.49.17 (G8IC) : commandes en hexadécimal avec un nombre impair de chiffres (« 000000018 »).
+    Sans cela, elles partaient en texte et le poste ne comprenait pas : resté en émission.
+    -> liste de (clé, commande telle qu'écrite, nombre de chiffres)."""
+    import re
+    out = []
+    for k in CUSTOM_KEYS:
+        for part in re.split(r"\||\\\$", (cfg.get(k) or "").strip()):
+            p = part.strip()
+            if p.startswith("\\"):
+                p = p[1:]
+            if p.endswith("\\"):
+                p = p[:-1]
+            p = p.lstrip("$").strip()
+            h = re.sub(r"[\s,]", "", p)
+            if h.lower().startswith("0x"):
+                h = h[2:]
+            if h and re.fullmatch(r"[0-9A-Fa-f]+", h) and len(h) % 2:
+                out.append((k, p, len(h)))
+    return out
+
+
+def cmd_problem_text(problems, tr=lambda t: t):
+    """Message clair pour l'OM (une ligne par commande fausse)."""
+    return "\n".join(tr("« %s » : %s a %d chiffres. Il faut un nombre pair de chiffres (2 par octet), "
+                        "par exemple 00 00 00 00 88.") % (tr(CUSTOM_LABELS[k]), p, n) for k, p, n in problems)
+
+
 def parse_cmd(text):
     """Toutes les commandes de la case, mises bout à bout (None si vide)."""
     return b"".join(parse_cmds(text)) or None
