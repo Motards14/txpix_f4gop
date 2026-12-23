@@ -436,11 +436,17 @@ def build(lang):
               "« Microphone (USB Audio CODEC) », de préférence en [MME].",
               "<b>Niveau d'émission</b> : réglez-le pour que l'ALC du poste ne bouge pas. <b>Actualiser</b> relit les "
               "cartes son ; <b>Tester la sortie (1 kHz)</b> envoie 2 s de tonalité sans passer en émission.",
+              "Windows : clic droit sur l'icône du haut-parleur → Paramètres de son → la sortie « USB Audio CODEC » : "
+              "volume non coupé et <b>Son spatial désactivé</b>. Avec le Son spatial, rien n'arrive au poste (ni ALC, ni "
+              "puissance) alors que le PTT marche.",
               "<b>Coupe-QRM à la réception</b> (chapitre 13), écoute automatique au lancement, Rx OK automatique."],
              ["Kenwood (TS-590, TS-890, TS-990…): output \"Speakers (USB Audio CODEC)\" and input "
               "\"Microphone (USB Audio CODEC)\", preferably [MME].",
               "<b>TX level</b>: set it so that the rig's ALC does not move. <b>Refresh</b> reads the sound cards again; "
               "<b>Test output (1 kHz)</b> sends a 2 s tone without transmitting.",
+              "Windows: right-click the speaker icon → Sound settings → the \"USB Audio CODEC\" output: volume not "
+              "muted and <b>Spatial sound off</b>. With Spatial sound on, nothing reaches the rig (no ALC, no power) "
+              "even though PTT works.",
               "<b>Receive QRM cutter</b> (chapter 13), listen at start-up, automatic Rx OK."]))
     s.append(P(T("Poste radio (CAT / PTT)", "Rig control (CAT / PTT)"), "h2"))
     s.append(P(T("Mêmes réglages qu'HFImage : Kenwood en direct, plus de 300 postes par Hamlib, FLRig, OmniRig, TCI, "
@@ -935,6 +941,10 @@ def build(lang):
                     [T("Le poste ne passe pas en émission", "The rig does not transmit"), T("PTT, ou port COM pris par HFImage",
                                                                                             "PTT, or COM port taken by HFImage"),
                      T("Tester le PTT ; « Utiliser le poste d'HFImage »", "Test PTT; \"Use HFImage's rig\"")],
+                    [T("Émission sans ALC ni puissance, son dans le PC", "Transmits with no ALC or power, sound in the PC"),
+                     T("mauvaise sortie audio, ou « Son spatial » de Windows", "wrong audio output, or Windows \"Spatial sound\""),
+                     T("Carte son → Sortie vers le poste ; Windows : désactiver le Son spatial",
+                       "Sound card → Output to the radio; Windows: turn Spatial sound off")],
                     [T("Thetis, Flex : pas d'émission", "Thetis, Flex: no transmission"),
                      T("mauvais port de la paire virtuelle", "wrong port of the virtual pair"),
                      T("chapitre 5, « Postes SDR » ; Tester le CAT", "chapter 5, \"SDR rigs\"; Test CAT")],
