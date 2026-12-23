@@ -224,6 +224,26 @@ def open_port(cfg, port=None):
     return ser
 
 
+def close_port(ser, cfg=None):
+    """Ferme un port série après avoir baissé RTS et DTR (sauf ligne forcée « Haut » par l'OM).
+    0.49.18 (G8IC, DigiMaster Pro3 : PTT par RTS sur le port choisi pour le CAT) : certains pilotes
+    USB gardent les lignes hautes après la fermeture, et le poste restait en émission."""
+    if ser is None:
+        return
+    cfg = cfg or {}
+    for line in ("rts", "dtr"):
+        if cfg.get(line) == "high":
+            continue
+        try:
+            setattr(ser, line, False)
+        except Exception:
+            pass
+    try:
+        ser.close()
+    except Exception:
+        pass
+
+
 def ptt_line_on(cfg, port):
     """« dtr » / « rts » si le PTT passe par cette ligne du port `port`, sinon None."""
     if cfg.get("ptt") in ("DTR", "RTS") and port and (cfg.get("ptt_port") or cfg.get("port")) == port:
@@ -490,7 +510,7 @@ class CustomRig(RigBase):
             try:
                 self._send("cmd_init1", "cmd_init2")
             except Exception:
-                self.ser.close()
+                close_port(self.ser, cfg)
                 raise
 
     def yaesu5(self):
@@ -586,10 +606,7 @@ class CustomRig(RigBase):
                 self._send("cmd_exit1", "cmd_exit2")
         except Exception:
             pass
-        try:
-            self.ser.close()
-        except Exception:
-            pass
+        close_port(self.ser, self.cfg)
         self.ser = None
 
 
@@ -813,10 +830,7 @@ class KenwoodRig(RigBase):
             setattr(self.ser, which, bool(on))
 
     def close(self):
-        try:
-            self.ser.close()
-        except Exception:
-            pass
+        close_port(self.ser, self.cfg)
 
 
 class RigctlRig(RigBase):
@@ -1576,10 +1590,7 @@ class Ptt:
         except Exception as e:
             err = e
         if self.ser is not None:
-            try:
-                self.ser.close()
-            except Exception:
-                pass
+            close_port(self.ser)                         # port de l'interface PTT : lignes basses
             self.ser = None
         return err
 

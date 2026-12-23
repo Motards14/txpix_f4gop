@@ -455,7 +455,9 @@ def build(lang):
                  "<b>FE FE 94 E0 1C 00 00 FD</b> ; Yaesu récents <b>TX1;</b> / <b>TX0;</b> ; Kenwood <b>TX1;</b> / <b>RX;</b> ; "
                  "anciens Yaesu FT-817/857/897 <b>00 00 00 00 08</b> / <b>00 00 00 00 88</b> (TxPix les envoie lentement, "
                  "avec 2 bits de stop, comme ces postes le demandent). Une commande en hexadécimal doit avoir un nombre "
-                 "pair de chiffres (2 par octet) : sinon TxPix le signale avant le test du PTT.",
+                 "pair de chiffres (2 par octet) : sinon TxPix le signale avant le test du PTT. Interface avec plusieurs ports "
+                 "COM (DigiMaster, SignaLink…) : le port CAT n'est pas forcément celui du PTT ; si le poste passe en émission "
+                 "dès « Tester le CAT », ce port commande le PTT par RTS : choisissez PTT « RTS » sur ce port.",
                  "Same settings as HFImage: Kenwood directly, over 300 rigs via Hamlib, FLRig, OmniRig, TCI, custom "
                  "commands; PTT by VOX, CAT, DTR or RTS. <b>Test CAT</b> and <b>Test PTT</b> check the link. The "
                  "<b>DATA auto</b> button (next to the frequency) switches the rig from LSB to LSB-DATA (or USB to "
@@ -466,7 +468,9 @@ def build(lang):
                  "<b>FE FE 94 E0 1C 00 00 FD</b>; newer Yaesu <b>TX1;</b> / <b>TX0;</b>; Kenwood <b>TX1;</b> / <b>RX;</b>; "
                  "older Yaesu FT-817/857/897 <b>00 00 00 00 08</b> / <b>00 00 00 00 88</b> (TxPix sends them slowly, "
                  "with 2 stop bits, as these rigs need). A hexadecimal command must have an even number of digits "
-                 "(2 per byte): otherwise TxPix warns you before the PTT test.")))
+                 "(2 per byte): otherwise TxPix warns you before the PTT test. Interface with several COM ports "
+                 "(DigiMaster, SignaLink…): the CAT port is not always the PTT port; if the rig transmits as soon as you click "
+                 "“Test CAT”, that port keys PTT with RTS: choose PTT “RTS” on that port.")))
     s.append(img(K + "poste.jpg", 150, T("La fenêtre Poste radio : liaison CAT, PTT, S-mètre, partage avec HFImage.",
                                           "The Rig window: CAT link, PTT, S-meter, sharing with HFImage.")))
     s.append(P(T("Postes SDR, Flex et TS-2000", "SDR rigs, Flex and TS-2000"), "h2"))

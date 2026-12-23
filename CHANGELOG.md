@@ -1,5 +1,12 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.18 — le poste ne reste plus en émission après un essai (G8IC)
+- Avec certaines interfaces (ici une ZLP DigiMaster Pro3), le port COM choisi met le poste en
+  émission par la ligne RTS. Après « Tester le CAT » ou « Tester le PTT », le poste restait en
+  émission et il fallait éteindre l'interface. TxPix baisse maintenant les lignes RTS et DTR avant de
+  fermer le port du poste (sauf si vous les avez forcées sur « Haut »). Le mode d'emploi explique
+  comment reconnaître le port PTT d'une interface à plusieurs ports COM. Merci à G8IC.
+
 ## Version 0.49.17 — commande CAT mal recopiée signalée (G8IC)
 - Commandes CAT personnalisées : une commande en hexadécimal avec un chiffre en trop ou en moins
   (par exemple « 000000018 » au lieu de « 0000000088 ») n'était pas comprise par le poste, qui
