@@ -1,5 +1,13 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.19 — l'image suit le texte de « Envoi Texte » (M0GRY)
+- Avec « Txt inclus » allumé, le texte de la fenêtre « Envoi Texte » est écrit en bas de l'image.
+  Quand on le changeait (par exemple après un changement de poste), l'image affichée dans l'onglet TX
+  gardait l'ancien texte. Elle se met maintenant à jour toute seule quand on ferme la fenêtre.
+  Rappel : ce texte est à part des infos de « Ma station » ; pensez à changer les deux. Merci à M0GRY.
+- Mode d'emploi : si le son ne sort pas vers le poste, vérifier que le « Son spatial » de Windows
+  est désactivé. Merci à G8IC.
+
 ## Version 0.49.18 — le poste ne reste plus en émission après un essai (G8IC)
 - Avec certaines interfaces (ici une ZLP DigiMaster Pro3), le port COM choisi met le poste en
   émission par la ligne RTS. Après « Tester le CAT » ou « Tester le PTT », le poste restait en

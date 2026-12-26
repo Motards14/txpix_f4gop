@@ -643,7 +643,8 @@ def build(lang):
               "<b>Logo</b> : votre logo (un PNG à fond transparent est posé sans cadre).",
               "<b>Bulles…</b> : parole, pensée, cri, cartouche, néon, bandeau défilant, émoticônes ; animées, "
               "l'image part en GIF animé (2 Mo au plus).",
-              "<b>Txt inclus</b> : le texte de « Envoi Texte » en bandeau sur l'image. Les <b>GIF animés</b> partent "
+              "<b>Txt inclus</b> : le texte de « Envoi Texte » en bandeau en bas de l'image (à part des infos de « Ma "
+              "station » : pensez à changer les deux). Les <b>GIF animés</b> partent "
               "toujours animés."],
              ["Click on a logo, inset picture or bubble: it is selected (yellow frame); drag to move it, wheel for "
               "the size, Shift + wheel to rotate, Del to remove, double-click a text to edit it; right-click: "
@@ -653,7 +654,8 @@ def build(lang):
               "<b>Logo</b>: your logo (a PNG with a transparent background is placed without a frame).",
               "<b>Bubbles…</b>: speech, thought, shout, cartouche, neon, scrolling banner, emoji; when animated, the "
               "picture goes out as an animated GIF (2 MB at most).",
-              "<b>Incl. text</b>: the text of \"Send Text\" as a banner on the picture. <b>Animated GIFs</b> always go "
+              "<b>Incl. text</b>: the text of \"Send Text\" as a banner at the bottom of the picture "
+              "(separate from \"My station\": remember to change both). <b>Animated GIFs</b> always go "
               "out animated."]))
     s.append(P(T("Les autres boutons", "The other buttons"), "h2"))
     s.append(table([[T("Bouton", "Button"), T("Rôle", "What it does")],

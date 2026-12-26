@@ -159,7 +159,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.18"
+VERSION = "0.49.19"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -5693,6 +5693,15 @@ class App(ctk.CTk):
                 time.strftime("%d/%m/%Y %H:%M", time.localtime(m["t"])), m["text"], tr("Reçu par"),
                 self._msg_status(m).replace(",  ", "\n")), parent=self._txt_win)
 
+    def _text_closed(self, w):
+        """Fermeture d'« Envoi Texte » : fenêtre cachée, texte enregistré, et image TX refaite si
+        « Txt inclus » est allumé (0.49.19, M0GRY : l'ancien texte restait affiché)."""
+        self.conf["txt_geom"] = w.geometry()
+        self.save_conf()
+        w.withdraw()                              # 0.44.3 : cachée, rouverte tout de suite
+        if self.v_txtinc.get():
+            self._update_preview()
+
     @_timed("Envoi texte")
     def text_dialog(self):
         w = getattr(self, "_txt_win", None)
@@ -5746,9 +5755,8 @@ class App(ctk.CTk):
         self._txt_inc_var = v_inc
 
         def close():
-            self.conf["txt_geom"] = w.geometry()
-            self.save_conf()
-            w.withdraw()                          # 0.44.3 : cachée, rouverte tout de suite
+            count()                               # 0.49.19 : aussi un texte collé à la souris
+            self._text_closed(w)
         ctk.CTkButton(bf, text="Fermer", width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER,
                       command=close).pack(side="right")
         ctk.CTkButton(bf, text="➤  Envoyer le texte seul", width=170, fg_color=C_TX, hover_color=C_TX_H,
