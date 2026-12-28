@@ -148,6 +148,7 @@ ROWS = [
     ("Répondre avec cette image", "Reply with this image", "Mit diesem Bild antworten", "Responder con esta imagen", "Rispondi con questa immagine", "用此图像回复", "Ответить этим изображением"),
     ("Ajouter cette image à mon image TX", "Add this image to my TX image", "Dieses Bild zu meinem TX-Bild hinzufügen", "Añadir esta imagen a mi imagen TX", "Aggiungi questa immagine alla mia immagine TX", "将此图像加入我的发送图像", "Добавить в моё TX-изображение"),
     ("Afficher", "Show", "Anzeigen", "Mostrar", "Mostra", "显示", "Показать"),
+    ("Masquer", "Hide", "Verbergen", "Ocultar", "Nascondi", "隐藏", "Скрыть"),
     ("Mettre cette image en ligne (Site web / Digi-Sites)", "Put this image online (Website / Digi-Sites)", "Dieses Bild online stellen (Website / Digi-Sites)", "Publicar esta imagen (Sitio web / Digi-Sites)", "Metti online questa immagine (Sito web / Digi-Sites)", "上传此图像（网站 / Digi-Sites）", "Выложить изображение (сайт / Digi-Sites)"),
     ("Ouvrir l'image", "Open the image", "Bild öffnen", "Abrir la imagen", "Apri l'immagine", "打开图像", "Открыть изображение"),
     ("Envoi texte", "Send text", "Text senden", "Enviar texto", "Invia testo", "发送文字", "Отправка текста"),

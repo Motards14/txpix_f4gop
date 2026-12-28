@@ -506,9 +506,11 @@ def build(lang):
                  "click on TxPix's S-meter writes in the event log how it is read.")))
     s.append(P(T("Serveur hybride (FTP)", "Hybrid server (FTP)"), "h2"))
     s.append(P(T("Serveur FTP, identifiant, mot de passe, dossier, <b>lien public</b> et nombre d'images gardées "
-                 "(chapitre 4). <b>Tester le serveur</b> dépose un petit fichier et vérifie qu'on le relit par le lien public.",
+                 "(chapitre 4). <b>Tester le serveur</b> dépose un petit fichier et vérifie qu'on le relit par le lien public. "
+                 "Le bouton <b>Afficher</b>, à côté du mot de passe, permet de le relire ; un second clic le cache.",
                  "FTP server, login, password, folder, <b>public link</b> and number of pictures kept (chapter 4). "
-                 "<b>Test the server</b> uploads a small file and checks it can be read back through the public link.")))
+                 "<b>Test the server</b> uploads a small file and checks it can be read back through the public link. "
+                 "The <b>Show</b> button next to the password lets you read it again; a second click hides it.")))
     s.append(P(T("Ma station (infos sur les images)", "My station (info on pictures)"), "h2"))
     s.append(Table([[img(K + "mastation.jpg", 82, raw=True),
                      P(T("Réglages → <b>Ma station…</b> (ou ⚙) : poste, puissance, antenne, QTH et un texte libre, "

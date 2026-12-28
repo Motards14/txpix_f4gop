@@ -1,5 +1,11 @@
 # Nouveautés de TxPix F4GOP
 
+## Version 0.49.20 — bouton pour revoir le mot de passe du serveur (F4EEH)
+- Mot de passe FTP oublié ? Un bouton « Afficher » est maintenant à côté du mot de passe, dans
+  Réglages → Serveur hybride, dans « Site web / Digi-Sites » et dans l'assistant de réglage. Un second
+  clic (« Masquer ») le cache, et il est toujours caché quand on ouvre la fenêtre. Le mot de passe
+  enregistré se relit seulement sur le même PC, avec le même compte Windows. Merci à Gérard F4EEH.
+
 ## Version 0.49.19 — l'image suit le texte de « Envoi Texte » (M0GRY)
 - Avec « Txt inclus » allumé, le texte de la fenêtre « Envoi Texte » est écrit en bas de l'image.
   Quand on le changeait (par exemple après un changement de poste), l'image affichée dans l'onglet TX

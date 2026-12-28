@@ -110,6 +110,7 @@ import wftdlg
 import imageview
 import i18n
 import lang
+import passbtn
 import translate
 import webbrowser
 import datadir
@@ -159,7 +160,7 @@ else:
                                   else "PortAudio absent"))
 from PIL import Image, ImageDraw, ImageOps
 
-VERSION = "0.49.19"
+VERSION = "0.49.20"
 FS_CARD = 48000
 RATIO = FS_CARD // modem.FS
 WF_W, WF_H = 512, 400         # résolution interne de la cascade (affichée à la taille de sa fenêtre)
@@ -4936,6 +4937,11 @@ class App(ctk.CTk):
             e = ttk.Entry(sf, textvariable=var, width=wd, show="•" if var is v_pass else "")
             e.grid(row=i, column=1, sticky="w", padx=6, pady=1)
             own_w.append(e)
+            if var is v_pass:                     # 0.49.20 (F4EEH)
+                bt = ttk.Button(sf, width=10)
+                bt.grid(row=i, column=2, sticky="w", pady=1)
+                passbtn.link(e, bt)
+                own_w.append(bt)
         ck_tls = ttk.Checkbutton(sf, text="FTPS (connexion chiffrée)", variable=v_tls)
         ck_tls.grid(row=4, column=1, sticky="w", padx=6)
         own_w.append(ck_tls)
@@ -7834,8 +7840,16 @@ class ServerDialog(ctk.CTkToplevel):
                 ("Lien public du dossier", "url", 360), ("Images gardées sur le serveur", "keep", 70)]
         for r, (lbl, key, w) in enumerate(rows):
             ctk.CTkLabel(g, text=lbl, text_color=C_MUTED).grid(row=r, column=0, sticky="w", pady=4)
-            ctk.CTkEntry(g, textvariable=self.v[key], width=w,
-                         show="•" if key == "pass" else "").grid(row=r, column=1, sticky="w", padx=12, pady=4)
+            if key == "pass":                     # 0.49.20 (F4EEH) : bouton Afficher / Masquer
+                pf = ctk.CTkFrame(g, fg_color="transparent")
+                pf.grid(row=r, column=1, sticky="w", padx=12, pady=4)
+                self.en_pass = ctk.CTkEntry(pf, textvariable=self.v[key], width=w)
+                self.en_pass.pack(side="left")
+                self.bt_pass = ctk.CTkButton(pf, width=90, fg_color=C_CARD2, text_color=C_TEXT, hover_color=C_BORDER)
+                self.bt_pass.pack(side="left", padx=(8, 0))
+                passbtn.link(self.en_pass, self.bt_pass)
+                continue
+            ctk.CTkEntry(g, textvariable=self.v[key], width=w).grid(row=r, column=1, sticky="w", padx=12, pady=4)
         ctk.CTkCheckBox(g, text="FTPS (chiffré)", variable=self.v_tls).grid(row=len(rows), column=1,
                                                                             sticky="w", padx=12, pady=6)
         self.v_preup = tk.BooleanVar(value=bool(app.conf.get("preup", True)))     # 0.48.9

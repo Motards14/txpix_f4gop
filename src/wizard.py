@@ -16,6 +16,7 @@ import hybrid
 import radio
 import rxokmap
 import lang
+import passbtn
 from lang import tr
 
 STEPS = ("Votre station", "La carte son", "Le poste", "Le serveur d'images", "C'est prêt")
@@ -333,7 +334,17 @@ class SetupWizard(ctk.CTkToplevel):
                                          ("Identifiant", "user", 200), ("Mot de passe", "pass", 200),
                                          ("Dossier sur le serveur", "dir", 200),
                                          ("Lien public du dossier", "url", 380))):
-            self._row(g, r, lab, self.sv[k], w, show="•" if k == "pass" else "")
+            if k == "pass":                       # 0.49.20 (F4EEH) : bouton Afficher / Masquer
+                ctk.CTkLabel(g, text=tr(lab), anchor="w").grid(row=r, column=0, sticky="w", padx=(16, 10), pady=6)
+                pf = ctk.CTkFrame(g, fg_color="transparent")
+                pf.grid(row=r, column=1, sticky="w", pady=6)
+                self.en_pass = ctk.CTkEntry(pf, textvariable=self.sv[k], width=w)
+                self.en_pass.pack(side="left")
+                self.bt_pass = ctk.CTkButton(pf, width=90, fg_color="gray30")
+                self.bt_pass.pack(side="left", padx=(8, 0))
+                passbtn.link(self.en_pass, self.bt_pass)
+                continue
+            self._row(g, r, lab, self.sv[k], w)
         ctk.CTkCheckBox(g, text=tr("FTP sécurisé (TLS)"), variable=self.sv_tls).grid(row=6, column=1, sticky="w", pady=4)
         b = ctk.CTkFrame(self.body, fg_color="transparent")
         b.pack(fill="x", padx=16, pady=6)
